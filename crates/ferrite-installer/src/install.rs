@@ -81,41 +81,59 @@ fn install(plan: &Plan, tx: &Sender<Progress>) -> Result<(), String> {
     };
 
     tx.send(Progress::Step(0)).ok();
-    let status = Command::new("podman")
-        .args(["image", "exists", &plan.source_image])
-        .status()
-        .map_err(|e| format!("podman: {e}"))?;
-    if !status.success() {
-        return Err(format!(
-            "The Ferrite image {} is not on this installer.",
-            plan.source_image
-        ));
-    }
+    let write_cmd = if let Some(dir) = plan.source_image.strip_prefix("oci:") {
+        // Live ISO: the payload is an OCI layout on the install media. Run the
+        // live system's own bootc on it directly; nothing is copied to RAM.
+        if !Path::new(dir).join("index.json").exists() {
+            return Err(format!(
+                "The Ferrite image is missing from the install media ({dir})."
+            ));
+        }
+        let mut c = Command::new("bootc");
+        c.args(["install", "to-disk", "--wipe", "--skip-fetch-check"])
+            .args(["--source-imgref", &plan.source_image])
+            .args(["--target-imgref", &plan.target_image])
+            .arg(&plan.disk);
+        c
+    } else {
+        // Image in local container storage: bootc runs inside it, as documented.
+        let status = Command::new("podman")
+            .args(["image", "exists", &plan.source_image])
+            .status()
+            .map_err(|e| format!("podman: {e}"))?;
+        if !status.success() {
+            return Err(format!(
+                "The Ferrite image {} is not on this installer.",
+                plan.source_image
+            ));
+        }
+        let mut c = Command::new("podman");
+        c.args([
+            "run",
+            "--rm",
+            "--privileged",
+            "--pid=host",
+            "--security-opt",
+            "label=type:unconfined_t",
+            "-v",
+            "/dev:/dev",
+            "-v",
+            "/var/lib/containers:/var/lib/containers",
+            &plan.source_image,
+            "bootc",
+            "install",
+            "to-disk",
+            "--wipe",
+            "--skip-fetch-check",
+            "--target-imgref",
+            &plan.target_image,
+            &plan.disk,
+        ]);
+        c
+    };
 
     tx.send(Progress::Step(1)).ok();
-    let mut cmd = Command::new("podman");
-    cmd.args([
-        "run",
-        "--rm",
-        "--privileged",
-        "--pid=host",
-        "--security-opt",
-        "label=type:unconfined_t",
-        "-v",
-        "/dev:/dev",
-        "-v",
-        "/var/lib/containers:/var/lib/containers",
-        &plan.source_image,
-        "bootc",
-        "install",
-        "to-disk",
-        "--wipe",
-        "--skip-fetch-check",
-        "--target-imgref",
-        &plan.target_image,
-        &plan.disk,
-    ]);
-    run_logged(cmd, &log)?;
+    run_logged(write_cmd, &log)?;
 
     tx.send(Progress::Step(2)).ok();
     let mnt = PathBuf::from("/run/ferrite-installer/target");

@@ -25,21 +25,23 @@ smoke target=arch:
     sudo podman run --rm --platform linux/{{target}} {{image}}:{{target}} \
         sh -c 'fastfetch; cat /usr/lib/os-release; ferrite info'
 
-# Installer environment image (Anaconda on top of Ferrite), used to make the ISO
-installer target=arch: (build target)
-    sudo podman build --platform linux/{{target}} -f Containerfile.installer \
-        --build-arg BASE={{image}}:{{target}} -t {{image}}-installer:{{target}} .
-
-# Installer ISO -> output/bootiso/install.iso (interactive text installer)
-# config=config/iso-test.toml gives an unattended install that WIPES the first disk
-iso target=arch config="config/iso.toml": (installer target)
-    just _bib bootc-installer {{target}} {{config}} {{image}}-installer:{{target}} \
-        --installer-payload-ref {{image}}:{{target}}
-
 # Live installer image: ferrite-comp + ferrite-installer GUI on tty1
 live target=arch: (build target)
     sudo podman build --platform linux/{{target}} -f Containerfile.live \
         --build-arg BASE={{image}}:{{target}} -t {{image}}-live:{{target}} .
+
+# Live installer ISO -> output/ferrite-live-<arch>.iso (UEFI). Boots into the graphical
+# installer; the Ferrite image is on the disc as the install payload.
+live-iso target=arch: (live target)
+    mkdir -p output
+    sudo podman run --rm --privileged --security-opt label=disable \
+        --platform linux/{{target}} \
+        -v /var/lib/containers/storage:/var/lib/containers/storage \
+        -v ./iso:/iso:ro -v ./output:/output -v /var/tmp:/work \
+        -v ferrite-iso-dnf:/var/cache/libdnf5 \
+        registry.fedoraproject.org/fedora:{{fedora}} \
+        bash /iso/build-live-iso.sh {{image}}-live:{{target}} {{image}}:{{target}} \
+        /output/ferrite-live-{{target}}.iso
 
 # Live installer as a VM disk -> output/qcow2/disk.qcow2 (for GUI testing)
 live-qcow2 target=arch: (live target)

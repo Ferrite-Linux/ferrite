@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       iso:
-        description: Also build installer ISOs
+        description: Also build live installer ISOs
         type: boolean
         default: false
 
@@ -59,23 +59,22 @@ jobs:
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u ${{ github.actor }} --password-stdin
           sudo podman push $IMAGE:${{ github.sha }}-${{ matrix.arch }}
-      - name: Build ISO
+      - name: Build live installer ISO
         if: (github.event_name == 'workflow_dispatch' && inputs.iso) || startsWith(github.ref, 'refs/tags/')
         run: |
           # Payload is tagged :latest so installed systems track the multi-arch :latest
           sudo podman tag $IMAGE:${{ github.sha }}-${{ matrix.arch }} $IMAGE:latest
-          sudo podman build -f Containerfile.installer --build-arg BASE=$IMAGE:latest \
-            -t localhost/ferrite-installer:${{ matrix.arch }} .
+          sed -i "s#^TARGET_IMAGE=.*#TARGET_IMAGE=$IMAGE:latest#" live_files/usr/lib/ferrite/installer.conf
+          sudo podman build -f Containerfile.live --build-arg BASE=$IMAGE:latest \
+            -t localhost/ferrite-live:${{ matrix.arch }} .
           mkdir -p output
-          sudo podman run --rm --privileged \
-            --security-opt label=type:unconfined_t \
-            -v ./config/iso.toml:/config.toml:ro -v ./output:/output \
+          sudo podman run --rm --privileged --security-opt label=disable \
             -v /var/lib/containers/storage:/var/lib/containers/storage \
-            quay.io/centos-bootc/bootc-image-builder:latest \
-            --type bootc-installer --target-arch ${{ matrix.bib_arch }} --rootfs btrfs \
-            --installer-payload-ref $IMAGE:latest \
-            localhost/ferrite-installer:${{ matrix.arch }}
-          sudo mv output/bootiso/install.iso ferrite-${{ matrix.bib_arch }}.iso
+            -v ./iso:/iso:ro -v ./output:/output -v /var/tmp:/work \
+            registry.fedoraproject.org/fedora:45 \
+            bash /iso/build-live-iso.sh localhost/ferrite-live:${{ matrix.arch }} $IMAGE:latest \
+            /output/ferrite-live-${{ matrix.bib_arch }}.iso
+          sudo mv output/ferrite-live-${{ matrix.bib_arch }}.iso ferrite-${{ matrix.bib_arch }}.iso
       - uses: actions/upload-artifact@v4
         if: (github.event_name == 'workflow_dispatch' && inputs.iso) || startsWith(github.ref, 'refs/tags/')
         with:

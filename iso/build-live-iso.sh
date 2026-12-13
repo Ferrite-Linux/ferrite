@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Assemble the Ferrite live installer ISO (UEFI) from two container images:
+#   LIVE     the live installer image (Containerfile.live): becomes the squashfs root
+#   PAYLOAD  the Ferrite image to install: stored on the disc as an OCI layout
+# Runs in a privileged Fedora container with the host's container storage mounted
+# (see `just live-iso`).
+#
+# Disc layout:
+#   EFI/BOOT/{BOOT<arch>.EFI (shim), grub<arch>.efi (GRUB cd build), grub.cfg}
+#   images/efiboot.img        FAT image with the same EFI files (El Torito)
+#   images/{vmlinuz,initramfs.img}
+#   LiveOS/squashfs.img       root filesystem, booted by dracut dmsquash-live
+#   payload/                  OCI layout of PAYLOAD (/run/initramfs/live/payload)
+set -euo pipefail
+LIVE=$1 PAYLOAD=$2 OUT=$3
+LABEL=FERRITE-LIVE
+
+case "$(uname -m)" in
+    aarch64) efi=aa64; EFI_ARCH=AA64; console=ttyAMA0 ;;
+    x86_64)  efi=x64;  EFI_ARCH=X64;  console=ttyS0 ;;
+    *) echo "unsupported arch" >&2; exit 1 ;;
+esac
+
+dnf -y -q install --setopt=install_weak_deps=False \
+    podman skopeo squashfs-tools xorriso dosfstools mtools libselinux-utils findutils gawk >/dev/null
+
+# /work: a host directory, so the big tree isn't written into the container layer
+work=$(mktemp -d /work/ferrite-iso.XXXX)
+trap 'rm -rf "$work"' EXIT
+root=$work/root iso=$work/iso
+mkdir -p "$root" "$iso"/{EFI/BOOT,images,LiveOS}
+
+echo "== root filesystem from $LIVE"
+ctr=$(podman create "$LIVE" /bin/true)
+podman export "$ctr" | tar -C "$root" -xpf - --numeric-owner
+podman rm -f "$ctr" >/dev/null
+# bootc images carry their own ostree repo (hard links into /usr); a live system
+# boots the tree directly and doesn't need it.
+rm -rf "$root/sysroot/ostree"
+# Exported layers carry no SELinux labels. Look each path up in the image's own
+# file_contexts (userspace only: the build host's policy may not know newer
+# types) and have mksquashfs store the labels as xattrs.
+echo "== SELinux labels"
+fc="$root/etc/selinux/targeted/contexts/files/file_contexts"
+labels=$work/labels.pseudo
+(
+    cd "$root"
+    for t in f:file d:dir l:lnk c:chr b:blk s:sock p:fifo; do
+        find . -type "${t%%:*}" -printf '/%P\0' |
+            xargs -0 -r matchpathcon -f "$fc" -m "${t#*:}"
+    done
+) | awk -F'\t' 'NF == 2 && $2 != "<<none>>" {
+        p = $1; sub(/^\/+/, "", p); if (p == "") p = "/";
+        gsub(/\\/, "\\\\", p); gsub(/"/, "\\\"", p);
+        printf "\"%s\" x security.selinux=%s\n", p, $2 }' > "$labels"
+echo "   $(wc -l < "$labels") labels"
+
+kver=$(ls "$root/usr/lib/modules")
+cp "$root/usr/lib/modules/$kver/vmlinuz" "$iso/images/vmlinuz"
+cp "$root/usr/lib/modules/$kver/initramfs.img" "$iso/images/initramfs.img"
+
+echo "== EFI boot files"
+shim=$(ls "$root"/usr/lib/efi/shim/*/EFI/fedora/shim$efi.efi)
+mm=$(ls "$root"/usr/lib/efi/shim/*/EFI/fedora/mm$efi.efi)
+gcd=$(ls "$root"/usr/lib/efi/grub2/*/EFI/fedora/gcd$efi.efi)
+cp "$shim" "$iso/EFI/BOOT/BOOT$EFI_ARCH.EFI"
+cp "$mm"   "$iso/EFI/BOOT/mm$efi.efi"
+cp "$gcd"  "$iso/EFI/BOOT/grub$efi.efi"
+args="root=live:CDLABEL=$LABEL rd.live.image rd.live.overlay.overlayfs=1"
+cat > "$iso/EFI/BOOT/grub.cfg" <<GRUB
+set default=0
+set timeout=5
+insmod all_video
+set gfxpayload=keep
+search --no-floppy --set=root -l '$LABEL'
+
+menuentry 'Install Ferrite' {
+    linux /images/vmlinuz $args console=$console console=tty0 quiet
+    initrd /images/initramfs.img
+}
+menuentry 'Install Ferrite (show boot messages)' {
+    linux /images/vmlinuz $args console=$console console=tty0
+    initrd /images/initramfs.img
+}
+menuentry 'Troubleshooting: text console only' {
+    linux /images/vmlinuz $args console=$console console=tty0 systemd.unit=multi-user.target
+    initrd /images/initramfs.img
+}
+GRUB
+mkdir -p "$iso/EFI/fedora" && cp "$iso/EFI/BOOT/grub.cfg" "$iso/EFI/fedora/grub.cfg"
+
+efiboot=$iso/images/efiboot.img
+mkfs.vfat -C -n EFIBOOT "$efiboot" 16384 >/dev/null
+mmd -i "$efiboot" ::/EFI ::/EFI/BOOT ::/EFI/fedora
+mcopy -i "$efiboot" "$iso/EFI/BOOT/"* ::/EFI/BOOT/
+mcopy -i "$efiboot" "$iso/EFI/BOOT/grub.cfg" ::/EFI/fedora/
+
+echo "== payload $PAYLOAD"
+skopeo copy -q --dest-compress --dest-compress-format gzip \
+    "containers-storage:$PAYLOAD" "oci:$iso/payload:ferrite"
+
+echo "== squashfs"
+mksquashfs "$root" "$iso/LiveOS/squashfs.img" -comp zstd -Xcompression-level 15 \
+    -xattrs -xattrs-exclude "^security.selinux$" -pf "$labels" -noappend -quiet -no-progress
+
+echo "== ISO"
+xorriso -as mkisofs -quiet -o "$OUT.tmp" -V "$LABEL" -R -J -joliet-long \
+    -e images/efiboot.img -no-emul-boot \
+    -append_partition 2 0xef "$efiboot" -appended_part_as_gpt \
+    "$iso"
+mv "$OUT.tmp" "$OUT"
+ls -la "$OUT"

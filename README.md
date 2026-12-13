@@ -15,11 +15,13 @@ from `quay.io/fedora/fedora-bootc`. That means:
 - the same file builds both architectures,
 - installed systems update atomically from the registry (`ferrite update`) and can roll back,
 - [bootc-image-builder](https://github.com/osbuild/bootc-image-builder) turns the image
-  into an installer ISO, qcow2 or raw disk.
+  into a qcow2 or raw disk; `iso/build-live-iso.sh` makes the installer ISO.
 
 ```
 Containerfile              the OS: Fedora bootc base + packages + branding + Rust binaries
-Containerfile.installer    installer environment for the ISO (Anaconda on top of Ferrite)
+Containerfile.live         live installer: Ferrite + ferrite-comp + ferrite-installer on tty1
+live_files/                files copied onto / in the live installer only
+iso/build-live-iso.sh      assembles the bootable live ISO (squashfs + payload + UEFI boot)
 system_files/              files copied as-is onto /
   usr/lib/os-release         NAME=Ferrite, ID=ferrite, ID_LIKE=fedora
   usr/share/ferrite/logo.txt fastfetch logo
@@ -27,8 +29,11 @@ system_files/              files copied as-is onto /
   etc/profile.d/             fastfetch greeting on login
   etc/issue                  tty login banner
 crates/                    Ferrite's Rust code (one Cargo workspace)
-  ferrite-cli/               `ferrite` command: info / status / update / rollback
-config/                    bootc-image-builder configs (iso.toml, disk.toml)
+  ferrite-cli/               `ferrite` command: info / status / update / rollback / firstboot
+  ferrite-ui/                Ferrite's own GUI toolkit
+  ferrite-comp/              Wayland compositor (Smithay)
+  ferrite-installer/         graphical installer
+config/                    bootc-image-builder config for disk images (disk.toml)
 Justfile                   local build recipes
 .github/workflows/         CI: both arches on native runners, multi-arch image on GHCR
 ```
@@ -42,14 +47,14 @@ rootful podman. On macOS: `podman machine init --rootful --cpus 6 --memory 8192 
 just build            # OS image for this machine's arch
 just build amd64      # or a specific arch (non-native is emulated, slow)
 just smoke            # run fastfetch + ferrite info inside the image
-just iso              # installer ISO      -> output/bootiso/install.iso
+just live-iso         # installer ISO     -> output/ferrite-live-<arch>.iso
 just qcow2            # VM disk           -> output/qcow2/disk.qcow2
 just raw arm64        # raw disk for ARM  -> output/image/disk.raw
 ```
 
 CI (`.github/workflows/build.yml`) builds amd64 on `ubuntu-24.04` and arm64 on
 `ubuntu-24.04-arm`, pushes `ghcr.io/<owner>/ferrite:latest` as a multi-arch image,
-and builds installer ISOs for tags or a manual run with "Also build installer ISOs".
+and builds live installer ISOs for tags or a manual run with "Also build live installer ISOs".
 
 ## Status (2026-12-13)
 
@@ -58,39 +63,43 @@ Tested on Apple Silicon, in a Fedora 44 Lima VM with rootful podman:
 - `just build arm64`: image builds, `bootc container lint` passes with no warnings.
 - `just qcow2 arm64` + `just vm`: boots in about 6 s to the Ferrite login banner. Login shows
   the fastfetch greeting, `systemctl is-system-running` says `running`, `ferrite status` works.
-- `just iso arm64 config/iso-test.toml`: builds a 2.3 GB installer ISO. Booted in QEMU, it
-  installs Ferrite unattended to a blank disk in under two minutes; the installed system
-  boots to `running` with no failed units, user in `wheel`, btrfs root, `ferrite status` OK.
-- Interactive install (`config/iso.toml`): built the same way, not walked through by hand yet.
 - x86_64: not built locally yet (CI builds it on a native runner).
 - `just live-qcow2 arm64`: boots straight into `ferrite-comp` + `ferrite-installer` on tty1
   (virtio-gpu, llvmpipe). Clicked and typed through every page in QEMU and installed to a
   blank disk for real (under 2 min). The installed disk boots to `running`; first boot
   created the account from the installer, and its password and sudo work.
-- The live system needs the payload image in its container storage (`localhost/ferrite:latest`).
-  No bootable live ISO for the GUI installer yet: next step.
+- `just live-iso arm64`: 2.3 GB ISO. Booted in QEMU (UEFI, SELinux enforcing) straight into
+  the graphical installer; installed from the disc's payload to a blank disk in about two
+  minutes. The installed disk boots to `running`, and the account, password, hostname
+  and sudo from the installer all work.
+- BIOS (legacy) boot of the ISO isn't set up: UEFI only, on both architectures.
 
 ## Installer ISO
 
-`bootc-image-builder`'s classic `anaconda-iso` type can't build Fedora 45 ISOs right now
-(it installs Fedora 45 packages with its own CentOS 9 `rpm`, which fails, even for stock
-`fedora-bootc:45`). So Ferrite uses the `bootc-installer` type instead:
+`just live-iso arm64` builds `output/ferrite-live-arm64.iso` (UEFI; write it to a USB stick
+or boot it in a VM). It starts Ferrite's own graphical installer on Ferrite's own
+compositor: no Anaconda, no Lorax, no bootc-image-builder.
 
-1. `Containerfile.installer` builds `ferrite-installer`: Ferrite + Anaconda (text mode),
-   its dracut modules, Lorax templates, and shim/GRUB copied to `/boot/efi`.
-2. bootc-image-builder boots that image as the live installer and embeds the real
-   `ferrite` image as the install payload (`--installer-payload-ref`).
-3. After install, the system tracks the payload ref for updates. CI passes
-   `ghcr.io/<owner>/ferrite:latest`; a local build tracks `localhost/ferrite:<arch>`, so run
-   `sudo bootc switch ghcr.io/<owner>/ferrite:latest` once on those.
+`iso/build-live-iso.sh` assembles it from two images:
 
-Two bootc quirks the installer works around (details in the files):
-`Containerfile.installer` turns `/mnt` back into a real directory for Anaconda, and the
-Ferrite image skips `systemd-remount-fs` on bootc boots, because Anaconda writes a `/` line
-to `/etc/fstab` that can't be applied to the read-only composefs root.
+- the live image (`Containerfile.live`) becomes `LiveOS/squashfs.img`, booted by dracut's
+  standard `dmsquash-live` (`root=live:CDLABEL=FERRITE-LIVE`, RAM overlay);
+- the Ferrite image is stored on the disc as an OCI layout in `payload/`. The installer
+  finds it at `/run/initramfs/live/payload` and runs
+  `bootc install to-disk --source-imgref oci:...`, so nothing is copied into RAM.
 
-`config/iso.toml` is the interactive installer; `config/iso-test.toml` installs unattended
-(wipes the first disk, user `ferrite`/`ferrite`): `just iso arm64 config/iso-test.toml`.
+Boot uses Fedora's signed shim and GRUB (CD build), so Secure Boot works as for Fedora.
+SELinux labels are computed from the image's own `file_contexts` and written into the
+squashfs, so the live system runs enforcing. The live media has a root shell on tty2 and
+on the serial console for troubleshooting (like Fedora install media); installed systems
+don't.
+
+After install, the system updates from `TARGET_IMAGE` in
+`live_files/usr/lib/ferrite/installer.conf` (CI sets it to `ghcr.io/<owner>/ferrite:latest`).
+
+The Ferrite image skips `systemd-remount-fs` on bootc boots (see
+`system_files/usr/lib/systemd/system/systemd-remount-fs.service.d/`); this is harmless and
+kept for systems installed with the earlier Anaconda-based ISO.
 
 ## GUI: compositor, toolkit, installer
 
@@ -107,6 +116,7 @@ just live arm64                                   # live installer image (Contai
 just live-qcow2 arm64                             # same, as a VM disk for testing
 ferrite-installer --screenshot output/screens     # render every page to PNG
 ferrite-installer --dry-run --windowed            # click through without touching disks
+just live-iso arm64                               # bootable installer ISO -> output/
 ```
 
 ## Rename / rebrand checklist
@@ -137,7 +147,7 @@ and other tools rely on it). Ferrite's own version is `FERRITE_VERSION` and `PRE
 - [ ] Plymouth boot splash + GRUB theme
 - [x] Wayland compositor on [smithay](https://github.com/Smithay/smithay) (`ferrite-comp`; single output for now)
 - [x] Own GUI toolkit (`ferrite-ui`) and graphical installer (`ferrite-installer`)
-- [ ] Live installer ISO that boots straight into `ferrite-comp` + `ferrite-installer`
+- [x] Live installer ISO that boots straight into `ferrite-comp` + `ferrite-installer`
 - [ ] Compositor: hotplug + multi-monitor, keyboard layouts, window moving/tiling
 - [ ] Ferrite DE: panel, launcher, settings, notifications (all on `ferrite-ui`)
 - [ ] `ferrite-desktop` image variant built `FROM` the CLI image

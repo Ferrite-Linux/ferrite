@@ -4,7 +4,9 @@
 //!   ferrite-installer --screenshot DIR      render every page to DIR/*.png
 //!
 //! Defaults come from /usr/lib/ferrite/installer.conf (KEY=value lines):
-//!   SOURCE_IMAGE  image in local container storage to install
+//!   SOURCE_IMAGE  image to install: in local container storage, or `oci:DIR`.
+//!                 On the live ISO the payload at /run/initramfs/live/payload
+//!                 is used automatically (dmsquash-live mounts the disc at /run/initramfs/live).
 //!   TARGET_IMAGE  image the installed system will update from
 
 mod app;
@@ -14,6 +16,9 @@ mod install;
 use std::path::PathBuf;
 
 use app::{Config, Installer, Page};
+
+/// The payload image (OCI layout) on the live ISO, as dmsquash-live mounts it.
+const ISO_PAYLOAD: &str = "/run/initramfs/live/payload";
 
 fn conf_value(key: &str) -> Option<String> {
     let text = std::fs::read_to_string("/usr/lib/ferrite/installer.conf").ok()?;
@@ -29,8 +34,14 @@ fn main() {
     let mut windowed = false;
     let mut screenshot: Option<PathBuf> = None;
     let mut headless: Option<String> = None;
-    let mut source =
-        conf_value("SOURCE_IMAGE").unwrap_or_else(|| "localhost/ferrite:latest".into());
+    let mut source = if std::path::Path::new(ISO_PAYLOAD)
+        .join("index.json")
+        .exists()
+    {
+        format!("oci:{ISO_PAYLOAD}")
+    } else {
+        conf_value("SOURCE_IMAGE").unwrap_or_else(|| "localhost/ferrite:latest".into())
+    };
     let mut target = conf_value("TARGET_IMAGE");
     while let Some(a) = args.next() {
         match a.as_str() {

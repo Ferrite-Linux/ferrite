@@ -1,6 +1,8 @@
 # Ferrite live installer: Ferrite + the ferrite-comp compositor running the
-# ferrite-installer GUI on tty1. No GTK, no Anaconda.
+# ferrite-installer GUI on tty1. No GTK, no Anaconda installer.
 #   just live            (builds the base image first)
+#   just live-iso        bootable ISO (iso/build-live-iso.sh) with the Ferrite
+#                        image on it as payload: /run/initramfs/live/payload
 ARG BASE=localhost/ferrite:latest
 ARG FEDORA_VERSION=45
 
@@ -31,12 +33,27 @@ RUN dnf -y install --setopt=install_weak_deps=False \
     && dnf clean all \
     && rm -rf /var/cache/libdnf5 /var/lib/dnf /var/log/dnf5.log /var/cache/ldconfig /run/dnf /var/cache/libX11
 
+# Live boot: dracut's dmsquash-live (root=live:CDLABEL=...) in the initramfs,
+# and the CD-boot build of GRUB (gcd*.efi) used on the ISO. iso/build-live-iso.sh
+# assembles the ISO from this image.
+RUN set -eux; \
+    case "$(uname -m)" in aarch64) efi=aa64 ;; x86_64) efi=x64 ;; *) exit 1 ;; esac; \
+    dnf -y install --setopt=install_weak_deps=False dracut-live "grub2-efi-${efi}-cdboot"; \
+    dnf clean all; \
+    rm -rf /var/cache/libdnf5 /var/lib/dnf /var/log/dnf5.log /var/cache/ldconfig /run/dnf; \
+    kver=$(ls /usr/lib/modules); \
+    printf 'add_dracutmodules+=" dmsquash-live "\n' > /usr/lib/dracut/dracut.conf.d/50-ferrite-live.conf; \
+    dracut --force --no-hostonly --reproducible --kver "$kver" "/usr/lib/modules/$kver/initramfs.img"; \
+    lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q dmsquash-live-root
+
 COPY --from=gui-build /out/bin/ /usr/bin/
 COPY live_files/ /
 
 RUN sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Ferrite 0.1.0 Live Installer"/' /usr/lib/os-release \
  && systemctl enable ferrite-installer-session.service \
- && systemctl mask getty@tty1.service kmsconvt@tty1.service \
+ && systemctl mask getty@tty1.service kmsconvt@tty1.service kmsconvt@tty2.service \
+        bootloader-update.service \
+ && systemctl enable getty@tty2.service \
  && systemctl set-default graphical.target \
  && ferrite-installer --help >/dev/null \
  && bootc container lint
