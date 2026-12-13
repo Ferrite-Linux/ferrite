@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Comment=Appearance, displays, keyboard, network, time
+Exec=ferrite-settings
+Icon=ferrite-settings
+Categories=Settings;System;
+OnlyShowIn=Ferrite;

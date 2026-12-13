@@ -7,5 +7,7 @@ license.workspace = true
 
 [dependencies]
 ferrite-ui = { path = "../ferrite-ui" }
+ferrite-config = { path = "../ferrite-config" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

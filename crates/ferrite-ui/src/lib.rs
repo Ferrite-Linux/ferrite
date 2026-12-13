@@ -7,16 +7,19 @@
 //!   to a PNG with [`render_png`] (used for screenshots and tests).
 
 pub mod canvas;
+pub mod glyphs;
 pub mod icons;
 pub mod theme;
 pub mod ui;
+pub mod wallpaper;
 #[cfg(feature = "wayland")]
 mod wayland;
 
 pub use canvas::{FontWeight, Rect, TextEngine};
+pub use glyphs::Glyph;
 pub use icons::Image;
-pub use theme::{Color, Theme};
-pub use ui::{ButtonKind, Input, Key, StepState, Ui, UiMemory};
+pub use theme::{Color, Shadow, Theme, elevation, radius, size, space};
+pub use ui::{ButtonKind, Input, Key, Row, StepState, Ui, UiMemory, check_mark};
 
 #[derive(Clone, Debug)]
 pub struct WindowOptions {
@@ -41,6 +44,11 @@ pub trait App {
     /// Return true to close the window.
     fn should_exit(&self) -> bool {
         false
+    }
+
+    /// The theme to draw with (checked every frame); None keeps the default.
+    fn theme(&self) -> Option<Theme> {
+        None
     }
 }
 
@@ -93,10 +101,11 @@ pub fn render_png(
     let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("bad size")?;
     let mut text = TextEngine::new();
     let mut mem = UiMemory::default();
-    let theme = Theme::default();
     let input = Input::default();
-    // Two passes so layout-dependent state (focus order) settles.
-    for _ in 0..2 {
+    // A few passes so layout-dependent state (focus order, group and page
+    // heights) settles.
+    for _ in 0..3 {
+        let theme = app.theme().unwrap_or_default();
         draw_frame(
             app,
             pixmap.data_mut(),

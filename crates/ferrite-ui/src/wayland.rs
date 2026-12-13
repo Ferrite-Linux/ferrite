@@ -160,6 +160,9 @@ impl State {
         // a selection) after drawing it. Lay out once more with the events
         // consumed so what we show matches the new state.
         let had_events = self.input.has_events();
+        if let Some(t) = self.app.theme() {
+            self.theme = t;
+        }
         draw_frame(
             self.app.as_mut(),
             &mut self.pixels,

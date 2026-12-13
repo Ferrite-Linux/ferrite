@@ -9,6 +9,7 @@ RUN dnf -y install --setopt=install_weak_deps=False \
         cargo rust gcc pkgconf-pkg-config \
         libseat-devel libinput-devel systemd-devel libdrm-devel mesa-libgbm-devel \
         mesa-libEGL-devel libxkbcommon-devel wayland-devel fontconfig-devel freetype-devel \
+        pam-devel \
     && dnf clean all
 WORKDIR /src
 COPY Cargo.toml Cargo.lock* ./
@@ -18,7 +19,7 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
     cargo build --release --locked \
  && mkdir -p /out/bin \
  && cd target/release \
- && cp ferrite ferrite-comp ferrite-greeter ferrite-installer /out/bin/
+ && cp ferrite ferrite-comp ferrite-greeter ferrite-installer ferrite-settings /out/bin/
 
 # ---------- Stage 2: the OS image ----------
 FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
@@ -44,16 +45,23 @@ RUN dnf -y install --setopt=install_weak_deps=False \
 
 # The Ferrite desktop: compositor runtime (KMS, GBM/EGL incl. llvmpipe, input),
 # greetd for the login screen, fonts, and a Rust terminal (Alacritty). No GTK, no Qt.
+# Xwayland runs X11 apps; libnotify gives scripts `notify-send`.
 RUN dnf -y install --setopt=install_weak_deps=False \
         libseat libinput libxkbcommon xkeyboard-config libwayland-server libwayland-client \
         libdrm mesa-dri-drivers mesa-libgbm mesa-libEGL libglvnd-egl \
-        fontconfig google-noto-sans-vf-fonts google-noto-sans-mono-vf-fonts \
+        fontconfig rsms-inter-fonts google-noto-sans-vf-fonts google-noto-sans-mono-vf-fonts \
         greetd alacritty dbus-tools xdg-utils \
+        xorg-x11-server-Xwayland libnotify NetworkManager polkit \
     && dnf clean all \
     && rm -rf /var/cache/libdnf5 /var/lib/dnf /var/log/dnf5.log /var/cache/ldconfig /run/dnf
 
 # Branding overlay (os-release, issue, fastfetch config + logo, greeting)
-COPY system_files/ /
+# Staged and normalised first: a checkout with a strict umask would otherwise
+# give new directories mode 700 and hide their files from users.
+COPY system_files/ /tmp/system_files/
+RUN chmod -R u+rwX,go+rX-w /tmp/system_files \
+ && cp -a --no-preserve=ownership /tmp/system_files/. / \
+ && rm -rf /tmp/system_files
 RUN sed -i "s/@FEDORA_VERSION@/${FEDORA_VERSION}/g" /usr/lib/os-release \
  && echo "ferrite" > /etc/hostname \
  && chmod 0644 /etc/profile.d/ferrite-greeting.sh \
@@ -71,4 +79,8 @@ RUN . /usr/lib/os-release && test "$ID" = ferrite && test "$VERSION_ID" = "${FED
  && ferrite --version \
  && dnf --version >/dev/null \
  && ferrite-comp --help 2>&1 | grep -q usage \
+ && ferrite-settings --help | grep -q pages \
+ && test -x /usr/bin/Xwayland \
+ && fc-list | grep -q "Inter Display" \
+ && test "$(stat -c %a /etc/alacritty /etc/xdg/fastfetch /usr/share/ferrite | sort -u)" = 755 \
  && bootc container lint

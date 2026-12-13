@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="#2c231d"/>
+  <g transform="translate(32 32)" fill="#d9631e">
+    <g id="t"><rect x="-4.5" y="-21" width="9" height="10" rx="2"/></g>
+    <use href="#t" transform="rotate(45)"/><use href="#t" transform="rotate(90)"/>
+    <use href="#t" transform="rotate(135)"/><use href="#t" transform="rotate(180)"/>
+    <use href="#t" transform="rotate(225)"/><use href="#t" transform="rotate(270)"/>
+    <use href="#t" transform="rotate(315)"/>
+    <circle r="14"/>
+  </g>
+  <circle cx="32" cy="32" r="6" fill="#2c231d"/>
+</svg>

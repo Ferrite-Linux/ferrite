@@ -8,7 +8,7 @@ use std::time::Instant;
 use tiny_skia::PixmapMut;
 
 use crate::canvas::{self, FontWeight, Rect, TextEngine};
-use crate::theme::{Color, Theme};
+use crate::theme::{Color, Theme, elevation, radius, size, space, text};
 
 pub type Id = u64;
 
@@ -81,6 +81,9 @@ pub struct UiMemory {
     /// Set by widgets that animate (caret, spinner).
     pub animating: bool,
     start: Option<Instant>,
+    /// Height each group had last frame, so its background can be drawn
+    /// before its rows.
+    group_heights: std::collections::HashMap<Id, f32>,
 }
 
 impl UiMemory {
@@ -94,9 +97,33 @@ impl UiMemory {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ButtonKind {
+    /// The one main action of a screen.
     Primary,
+    /// Other actions.
     Secondary,
+    /// Destructive actions.
     Danger,
+    /// Low-emphasis actions: no fill until hovered.
+    Ghost,
+}
+
+/// The group being laid out: its rows share one rounded container.
+#[derive(Clone, Copy)]
+struct GroupCtx {
+    top: f32,
+    rows: usize,
+    /// Last frame's height (0 the first time).
+    height: f32,
+}
+
+/// Where a row went and how the pointer is treating it.
+#[derive(Clone, Copy, Debug)]
+pub struct Row {
+    pub rect: Rect,
+    pub hovered: bool,
+    pub clicked: bool,
+    /// Room on the right for a trailing control.
+    pub trailing: Rect,
 }
 
 pub struct Ui<'a, 'p> {
@@ -109,6 +136,9 @@ pub struct Ui<'a, 'p> {
     pub area: Rect,
     /// Next free y position inside `area`.
     pub cursor: f32,
+    group: Option<GroupCtx>,
+    /// Mixed into widget ids, so the same label can appear in two groups.
+    salt: Id,
 }
 
 impl<'a, 'p> Ui<'a, 'p> {
@@ -131,6 +161,8 @@ impl<'a, 'p> Ui<'a, 'p> {
             theme,
             area,
             cursor: area.y,
+            group: None,
+            salt: 0,
         };
         for key in &ui.input.keys {
             match key {
@@ -189,6 +221,11 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.cursor += h;
     }
 
+    /// A widget's id from its key, unique within the current group.
+    fn wid(&self, key: &str) -> Id {
+        id(key) ^ self.salt.rotate_left(17)
+    }
+
     fn hovered(&self, r: Rect) -> bool {
         self.input.pointer.is_some_and(|p| r.contains(p))
     }
@@ -234,36 +271,97 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.text.measure(text, size, weight, None)
     }
 
+    pub fn fill_corners(&mut self, r: Rect, radii: [f32; 4], color: Color) {
+        canvas::fill_rect_corners(self.pix, r, radii, color);
+    }
+
+    pub fn shadow(&mut self, r: Rect, radius: f32, s: crate::theme::Shadow) {
+        canvas::shadow(self.pix, r, radius, s);
+    }
+
+    /// `text` shortened with an ellipsis to fit `max` pixels.
+    pub fn fit(&mut self, text: &str, max: f32, size: f32, weight: FontWeight) -> String {
+        if self.measure(text, size, weight).0 <= max {
+            return text.to_string();
+        }
+        let mut chars: Vec<char> = text.chars().collect();
+        while !chars.is_empty() {
+            chars.pop();
+            let s: String = chars.iter().collect::<String>().trim_end().to_string() + "…";
+            if self.measure(&s, size, weight).0 <= max {
+                return s;
+            }
+        }
+        String::new()
+    }
+
+    /// Draw one line of text vertically centred in `r`, left-aligned at r.x
+    /// (or right-aligned to r.right() if `right`), cut to fit.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_in(
+        &mut self,
+        text: &str,
+        r: Rect,
+        size: f32,
+        weight: FontWeight,
+        color: Color,
+        right: bool,
+    ) {
+        let s = self.fit(text, r.w, size, weight);
+        let (tw, th) = self.measure(&s, size, weight);
+        let x = if right { r.right() - tw } else { r.x };
+        self.draw_text(&s, x, r.y + (r.h - th) / 2.0, size, weight, color);
+    }
+
+    /// A line icon filling the square `r`.
+    pub fn glyph(&mut self, g: crate::glyphs::Glyph, r: Rect, color: Color) {
+        crate::glyphs::draw(self.pix, g, r, color);
+    }
+
     pub fn image(&mut self, img: &crate::icons::Image, r: Rect) {
         canvas::draw_image(self.pix, img, r);
     }
 
     /// Stand-in icon: a coloured rounded square with the name's first letter.
     pub fn letter_tile(&mut self, name: &str, r: Rect) {
-        const COLORS: [u32; 6] = [0xd9631e, 0x5f8fbf, 0x5fae6a, 0xb0679f, 0xc9a23e, 0x4fa3a0];
-        let c = Color::hex(COLORS[(id(name) % COLORS.len() as u64) as usize]);
-        self.fill(r, r.w * 0.22, c);
+        // Muted tones that sit well on the dark surfaces, all with white text.
+        const COLORS: [u32; 8] = [
+            0xc45a26, 0x3f73a8, 0x3d8a55, 0x8f5a9e, 0xa8822e, 0x2f8783, 0xa84b62, 0x5b6170,
+        ];
+        // A small, well-spread hash of the name picks the colour.
+        let h = name
+            .to_lowercase()
+            .bytes()
+            .fold(2166136261u32, |h, b| (h ^ b as u32).wrapping_mul(16777619));
+        let c = Color::hex(COLORS[(h >> 7) as usize % COLORS.len()]);
+        let rad = r.w * 0.24;
+        self.fill(r, rad, c);
+        // Light from above: a faint top sheen.
+        self.fill_corners(
+            Rect::new(r.x, r.y, r.w, r.h * 0.5),
+            [rad, rad, 0.0, 0.0],
+            Color::hex(0xffffff).with_alpha(18),
+        );
         let letter: String = name
             .chars()
             .find(|c| c.is_alphanumeric())
             .map(|c| c.to_uppercase().collect())
             .unwrap_or_else(|| "?".into());
-        let size = r.h * 0.52;
-        let (tw, th) = self.measure(&letter, size, FontWeight::Bold);
-        let fg = self.theme.on_accent;
+        let size = (r.h * 0.5).round();
+        let (tw, th) = self.measure(&letter, size, FontWeight::Semibold);
         self.draw_text(
             &letter,
             r.x + (r.w - tw) / 2.0,
             r.y + (r.h - th) / 2.0,
             size,
-            FontWeight::Bold,
-            fg,
+            FontWeight::Semibold,
+            Color::hex(0xffffff),
         );
     }
 
     pub fn logo(&mut self, cx: f32, cy: f32, size: f32) {
         let t = self.theme;
-        canvas::draw_logo(self.pix, cx, cy, size, t.accent, t.bg);
+        canvas::draw_logo(self.pix, cx, cy, size, t.accent, Color::hex(0x161312));
     }
 
     // ---------- text ----------
@@ -276,63 +374,431 @@ impl<'a, 'p> Ui<'a, 'p> {
             .draw(self.pix, text, r.x, r.y, size, weight, color, Some(w));
     }
 
+    /// The page's title. Follow it with content; it leaves room below itself.
     pub fn title(&mut self, text: &str) {
-        let (s, c) = (self.theme.title, self.theme.text);
-        self.text_block(text, s, FontWeight::Bold, c);
+        let c = self.theme.text;
+        self.text_block(text, text::TITLE1, FontWeight::Semibold, c);
+        self.space(space::XL);
     }
 
+    /// A page title with a line of explanation under it.
+    pub fn page_header(&mut self, title: &str, subtitle: &str) {
+        let (c, d) = (self.theme.text, self.theme.text_dim);
+        self.text_block(title, text::TITLE1, FontWeight::Semibold, c);
+        if !subtitle.is_empty() {
+            self.space(space::XS);
+            self.text_block(subtitle, text::BODY, FontWeight::Regular, d);
+        }
+        self.space(space::XL);
+    }
+
+    /// A larger heading inside a page (use sparingly; prefer `section`).
     pub fn heading(&mut self, text: &str) {
-        let (s, c) = (self.theme.heading, self.theme.text);
-        self.text_block(text, s, FontWeight::Bold, c);
+        let c = self.theme.text;
+        self.text_block(text, text::TITLE3, FontWeight::Semibold, c);
+        self.space(space::S);
+    }
+
+    /// The small label above a group.
+    pub fn section(&mut self, text: &str) {
+        if self.cursor > self.area.y + 1.0 {
+            self.space(space::S);
+        }
+        let c = self.theme.text_dim;
+        let r = self.allocate(18.0);
+        self.draw_text(
+            text,
+            r.x + space::XS,
+            r.y,
+            text::SMALL,
+            FontWeight::Semibold,
+            c,
+        );
+        self.space(space::S);
     }
 
     pub fn label(&mut self, text: &str) {
-        let (s, c) = (self.theme.body, self.theme.text);
-        self.text_block(text, s, FontWeight::Regular, c);
+        let c = self.theme.text;
+        self.text_block(text, text::BODY, FontWeight::Regular, c);
     }
 
     pub fn dim(&mut self, text: &str) {
-        let (s, c) = (self.theme.body, self.theme.text_dim);
-        self.text_block(text, s, FontWeight::Regular, c);
+        let c = self.theme.text_dim;
+        self.text_block(text, text::BODY, FontWeight::Regular, c);
     }
 
     pub fn small(&mut self, text: &str, color: Color) {
-        let s = self.theme.small;
-        self.text_block(text, s, FontWeight::Regular, color);
+        self.text_block(text, text::SMALL, FontWeight::Regular, color);
     }
 
-    // ---------- widgets ----------
+    /// Explanation under a group or control.
+    pub fn hint(&mut self, text: &str) {
+        let c = self.theme.text_dim;
+        let w = self.area.w - 2.0 * space::XS;
+        let (_, h) = self
+            .text
+            .measure(text, text::SMALL, FontWeight::Regular, Some(w));
+        let r = self.allocate(h);
+        self.text.draw(
+            self.pix,
+            text,
+            r.x + space::XS,
+            r.y,
+            text::SMALL,
+            FontWeight::Regular,
+            c,
+            Some(w),
+        );
+        self.space(space::L);
+    }
 
-    /// A button at an explicit position. Returns true when clicked (or
-    /// activated with Enter while focused).
+    // ---------- groups and rows ----------
+
+    /// Rows drawn in `f` share one rounded container with hairlines between
+    /// them. `key` must be unique on the screen.
+    pub fn group<R>(&mut self, key: &str, f: impl FnOnce(&mut Ui<'a, 'p>) -> R) -> R {
+        let gid = id(key);
+        let t = self.theme;
+        let top = self.cursor;
+        let cached = self.mem.group_heights.get(&gid).copied().unwrap_or(0.0);
+        let (x, w) = (self.area.x, self.area.w);
+        if cached > 0.0 {
+            self.fill(Rect::new(x, top, w, cached), radius::L, t.surface);
+        }
+        let prev = self.group.replace(GroupCtx {
+            top,
+            rows: 0,
+            height: cached,
+        });
+        let prev_salt = std::mem::replace(&mut self.salt, gid);
+        let out = f(self);
+        self.salt = prev_salt;
+        self.group = prev;
+        let h = self.cursor - top;
+        if (h - cached).abs() > 0.5 {
+            self.mem.group_heights.insert(gid, h);
+            self.mem.animating = true;
+        }
+        if h > 0.0 {
+            self.stroke(Rect::new(x, top, w, h), radius::L, 1.0, t.border);
+        }
+        self.space(space::L);
+        out
+    }
+
+    /// Take a row of height `h`: in a group this draws the hairline above it
+    /// and works out which corners are rounded.
+    fn row_geom(&mut self, h: f32) -> (Rect, [f32; 4]) {
+        let r = self.allocate(h);
+        let radii = match self.group.as_mut() {
+            Some(g) => {
+                let first = g.rows == 0;
+                g.rows += 1;
+                let last = g.height > 0.0 && (r.bottom() - (g.top + g.height)).abs() < 1.0;
+                let (a, b) = (
+                    if first { radius::L } else { 0.0 },
+                    if last { radius::L } else { 0.0 },
+                );
+                [a, a, b, b]
+            }
+            None => [radius::M; 4],
+        };
+        (r, radii)
+    }
+
+    fn row_separator(&mut self, r: Rect) {
+        if let Some(g) = self.group
+            && g.rows > 1
+        {
+            let c = self.theme.separator;
+            self.fill(
+                Rect::new(r.x + space::L, r.y, r.w - 2.0 * space::L, 1.0),
+                0.0,
+                c,
+            );
+        }
+    }
+
+    /// Title and optional detail on the left of a row.
+    fn row_text(&mut self, r: Rect, title: &str, detail: &str, color: Color, room: f32) {
+        let t = self.theme;
+        let x = r.x + space::L;
+        if detail.is_empty() {
+            self.text_in(
+                title,
+                Rect::new(x, r.y, room, r.h),
+                text::BODY,
+                FontWeight::Regular,
+                color,
+                false,
+            );
+        } else {
+            let top = r.y + (r.h - 40.0) / 2.0;
+            let tt = self.fit(title, room, text::BODY, FontWeight::Regular);
+            self.draw_text(&tt, x, top, text::BODY, FontWeight::Regular, color);
+            let dd = self.fit(detail, room, text::SMALL, FontWeight::Regular);
+            self.draw_text(
+                &dd,
+                x,
+                top + 21.0,
+                text::SMALL,
+                FontWeight::Regular,
+                t.text_dim,
+            );
+        }
+    }
+
+    /// A clickable row with a title, an optional detail line, and room on the
+    /// right (`Row::trailing`) for a control the caller draws.
+    pub fn row(&mut self, key: &str, title: &str, detail: &str, trailing_w: f32) -> Row {
+        let h = if detail.is_empty() {
+            size::ROW
+        } else {
+            size::ROW_TALL
+        };
+        let (r, radii) = self.row_geom(h);
+        let (hovered, clicked) = self.interact(self.wid(key), r);
+        if hovered {
+            let c = self.theme.surface_hover;
+            self.fill_corners(r, radii, c);
+        }
+        self.row_separator(r);
+        let room = r.w
+            - 2.0 * space::L
+            - if trailing_w > 0.0 {
+                trailing_w + space::M
+            } else {
+                0.0
+            };
+        let c = self.theme.text;
+        self.row_text(r, title, detail, c, room);
+        let trailing = Rect::new(r.right() - space::L - trailing_w, r.y, trailing_w, r.h);
+        Row {
+            rect: r,
+            hovered,
+            clicked,
+            trailing,
+        }
+    }
+
+    /// Click behaviour for a custom-drawn control at `r`: (hovered, clicked).
+    pub fn interact_at(&mut self, key: &str, r: Rect) -> (bool, bool) {
+        self.interact(self.wid(key), r)
+    }
+
+    /// A row with an on/off switch. Returns true when toggled.
+    pub fn switch_row(&mut self, label: &str, detail: &str, value: &mut bool) -> bool {
+        let row = self.row(label, label, detail, 40.0);
+        if row.clicked {
+            *value = !*value;
+        }
+        self.switch(row.trailing.center(40.0, 24.0), *value, row.hovered);
+        row.clicked
+    }
+
+    /// Just the switch graphic.
+    pub fn switch(&mut self, sw: Rect, on: bool, hovered: bool) {
+        let t = self.theme;
+        let track = if on {
+            if hovered { t.accent_hover } else { t.accent }
+        } else if hovered {
+            Color::hex(0x4d4540)
+        } else {
+            Color::hex(0x433c37)
+        };
+        self.fill(sw, sw.h / 2.0, track);
+        let k = sw.h - 6.0;
+        let kx = if on { sw.right() - 3.0 - k } else { sw.x + 3.0 };
+        let knob = Rect::new(kx, sw.y + 3.0, k, k);
+        self.shadow(knob, k / 2.0, elevation::LOW);
+        self.fill(knob, k / 2.0, Color::hex(0xffffff));
+    }
+
+    /// A row with a slider from `min` to `max` on the right. Returns true while it changes.
+    pub fn slider_row(&mut self, label: &str, value: &mut f32, min: f32, max: f32) -> bool {
+        let (r, _) = self.row_geom(size::ROW);
+        self.row_separator(r);
+        let c = self.theme.text;
+        let tw = (r.w * 0.45).min(300.0);
+        self.row_text(r, label, "", c, r.w - tw - 3.0 * space::L);
+        let track = Rect::new(r.right() - space::L - tw, r.y + r.h / 2.0 - 2.0, tw, 4.0);
+        self.slider(label, track, value, min, max)
+    }
+
+    /// A slider on the track `track`. Returns true while it changes.
+    pub fn slider(&mut self, key: &str, track: Rect, value: &mut f32, min: f32, max: f32) -> bool {
+        let t = self.theme;
+        let hit = Rect::new(track.x - 10.0, track.y - 14.0, track.w + 20.0, 32.0);
+        let wid = self.wid(key);
+        let hovered = self.hovered(hit);
+        if self.input.pressed && hovered {
+            self.mem.active = Some(wid);
+        }
+        let mut changed = false;
+        let dragging = self.mem.active == Some(wid);
+        if dragging {
+            if let Some((px, _)) = self.input.pointer
+                && (self.input.down || self.input.released)
+            {
+                let f = ((px - track.x) / track.w).clamp(0.0, 1.0);
+                let v = min + f * (max - min);
+                if (v - *value).abs() > f32::EPSILON {
+                    *value = v;
+                    changed = true;
+                }
+            }
+            if self.input.released {
+                self.mem.active = None;
+            }
+        }
+        let f = ((*value - min) / (max - min)).clamp(0.0, 1.0);
+        self.fill(track, 2.0, Color::hex(0x433c37));
+        self.fill(
+            Rect::new(track.x, track.y, track.w * f, track.h),
+            2.0,
+            t.accent,
+        );
+        let k = if hovered || dragging { 20.0 } else { 18.0 };
+        let knob = Rect::new(
+            track.x + track.w * f - k / 2.0,
+            track.y + 2.0 - k / 2.0,
+            k,
+            k,
+        );
+        self.shadow(knob, k / 2.0, elevation::LOW);
+        self.fill(knob, k / 2.0, Color::hex(0xffffff));
+        changed
+    }
+
+    /// A row with a label and a value on the right. The value wraps if long.
+    pub fn info_row(&mut self, label: &str, value: &str) {
+        let t = self.theme;
+        let vw = (self.area.w * 0.6).min(self.area.w - 200.0).max(120.0);
+        let (_, vh) = self
+            .text
+            .measure(value, text::BODY, FontWeight::Regular, Some(vw));
+        let h = size::ROW.max(vh + 2.0 * 14.0);
+        let (r, _) = self.row_geom(h);
+        self.row_separator(r);
+        self.text_in(
+            label,
+            Rect::new(r.x + space::L, r.y, r.w - vw - 3.0 * space::L, size::ROW),
+            text::BODY,
+            FontWeight::Regular,
+            t.text,
+            false,
+        );
+        // Right-aligned when it fits on one line.
+        let (one, _) = self.measure(value, text::BODY, FontWeight::Regular);
+        let x = if one <= vw {
+            r.right() - space::L - one
+        } else {
+            r.right() - space::L - vw
+        };
+        let y = if vh <= 22.0 {
+            r.y + (size::ROW - vh) / 2.0
+        } else {
+            r.y + 14.0
+        };
+        self.text.draw(
+            self.pix,
+            value,
+            x,
+            y,
+            text::BODY,
+            FontWeight::Regular,
+            t.text_dim,
+            Some(vw),
+        );
+    }
+
+    /// A selectable row (one of several choices): a check mark shows the
+    /// selected one. Returns true when clicked.
+    pub fn list_row(&mut self, key: &str, title: &str, detail: &str, selected: bool) -> bool {
+        let row = self.row(key, title, detail, size::ICON);
+        if selected {
+            let c = self.theme.accent;
+            let tr = row.trailing.center(size::ICON, size::ICON);
+            check_mark(self.pix, tr, c);
+        }
+        row.clicked
+    }
+
+    /// A row with a label and a segmented control on the right.
+    pub fn segmented_row(&mut self, label: &str, options: &[&str], selected: &mut usize) -> bool {
+        let (r, _) = self.row_geom(size::ROW);
+        self.row_separator(r);
+        let mut w = 0.0;
+        for o in options {
+            w += self.measure(o, text::SMALL, FontWeight::Medium).0 + 2.0 * space::M + 2.0;
+        }
+        w += 4.0;
+        let c = self.theme.text;
+        self.row_text(r, label, "", c, r.w - w - 3.0 * space::L);
+        let seg = Rect::new(r.right() - space::L - w, r.y + (r.h - 32.0) / 2.0, w, 32.0);
+        self.segmented_at(label, seg, options, selected)
+    }
+
+    // ---------- controls ----------
+
+    /// A button at an explicit position. Returns true when clicked.
     pub fn button_at(&mut self, label: &str, r: Rect, kind: ButtonKind, enabled: bool) -> bool {
-        let wid = id(label);
+        let wid = self.wid(label);
         let (hovered, mut clicked) = self.interact(wid, r);
+        let pressed = hovered && self.input.down && self.mem.active == Some(wid);
         let t = self.theme;
         let (base, hover, fg) = match kind {
             ButtonKind::Primary => (t.accent, t.accent_hover, t.on_accent),
-            ButtonKind::Danger => (t.danger, t.danger_hover, t.on_accent),
-            ButtonKind::Secondary => (t.surface, t.surface_hover, t.text),
+            ButtonKind::Danger => (t.danger, t.danger_hover, Color::hex(0xffffff)),
+            ButtonKind::Secondary => (t.surface_hover, t.surface_active, t.text),
+            ButtonKind::Ghost => (Color::TRANSPARENT, t.surface_hover, t.text),
         };
         let (bg, fg) = if !enabled {
-            (base.mix(t.bg, 0.6), fg.mix(t.bg, 0.5))
+            let b = if kind == ButtonKind::Ghost {
+                Color::TRANSPARENT
+            } else {
+                t.surface_hover.mix(t.surface, 0.5)
+            };
+            (b, t.text_faint)
+        } else if pressed {
+            (hover.mix(Color::hex(0), 0.12), fg)
         } else if hovered {
             (hover, fg)
         } else {
             (base, fg)
         };
-        self.fill(r, t.radius, bg);
-        if kind == ButtonKind::Secondary {
-            self.stroke(r, t.radius, 1.0, t.border);
+        if enabled && matches!(kind, ButtonKind::Primary | ButtonKind::Danger) {
+            self.shadow(r, radius::M, elevation::LOW);
         }
-        let (tw, th) = self.measure(label, t.body, FontWeight::Medium);
-        self.draw_text(
+        if bg.a > 0 {
+            self.fill(r, radius::M, bg);
+        }
+        if enabled && matches!(kind, ButtonKind::Primary | ButtonKind::Danger) {
+            // A faint highlight along the top edge gives the fill some body.
+            self.fill_corners(
+                Rect::new(r.x, r.y, r.w, r.h / 2.0),
+                [radius::M, radius::M, 0.0, 0.0],
+                Color::hex(0xffffff).with_alpha(14),
+            );
+        } else if kind == ButtonKind::Secondary {
+            self.stroke(r, radius::M, 1.0, t.border.mix(t.text, 0.06));
+        }
+        let size = if r.h < size::CONTROL {
+            text::SMALL
+        } else {
+            text::BODY
+        };
+        let lw = self
+            .measure(label, size, FontWeight::Medium)
+            .0
+            .min(r.w - 16.0);
+        self.text_in(
             label,
-            r.x + (r.w - tw) / 2.0,
-            r.y + (r.h - th) / 2.0,
-            t.body,
+            r.center(lw, r.h),
+            size,
             FontWeight::Medium,
             fg,
+            false,
         );
         if !enabled {
             clicked = false;
@@ -342,8 +808,32 @@ impl<'a, 'p> Ui<'a, 'p> {
 
     /// Natural width of a button with this label.
     pub fn button_width(&mut self, label: &str) -> f32 {
-        let s = self.theme.body;
-        (self.measure(label, s, FontWeight::Medium).0 + 48.0).max(120.0)
+        (self.measure(label, text::BODY, FontWeight::Medium).0 + 2.0 * space::L + 4.0).max(88.0)
+    }
+
+    /// A button at its natural width, on its own line at the left.
+    pub fn button(&mut self, label: &str, kind: ButtonKind, enabled: bool) -> bool {
+        let w = self.button_width(label);
+        let r = self.allocate(size::CONTROL);
+        let hit = self.button_at(label, Rect::new(r.x, r.y, w, r.h), kind, enabled);
+        self.space(space::M);
+        hit
+    }
+
+    /// Buttons side by side, right-aligned in `r` (last one rightmost).
+    /// Returns the index of the clicked one.
+    pub fn buttons_at(&mut self, r: Rect, items: &[(&str, ButtonKind, bool)]) -> Option<usize> {
+        let mut x = r.right();
+        let mut hit = None;
+        for (i, (label, kind, enabled)) in items.iter().enumerate().rev() {
+            let w = self.button_width(label);
+            x -= w;
+            if self.button_at(label, Rect::new(x, r.y, w, size::CONTROL), *kind, *enabled) {
+                hit = Some(i);
+            }
+            x -= space::S;
+        }
+        hit
     }
 
     /// A labelled single-line text field. Returns true if the value changed.
@@ -355,12 +845,36 @@ impl<'a, 'p> Ui<'a, 'p> {
         secret: bool,
     ) -> bool {
         let t = self.theme;
-        let wid = id(label);
+        if !label.is_empty() {
+            let lr = self.allocate(18.0);
+            self.draw_text(
+                label,
+                lr.x + space::XS,
+                lr.y,
+                text::SMALL,
+                FontWeight::Medium,
+                t.text_dim,
+            );
+            self.space(space::S);
+        }
+        let r = self.allocate(size::CONTROL + 2.0);
+        let changed = self.text_field_at(label, r, value, placeholder, secret);
+        self.space(space::M);
+        changed
+    }
+
+    /// A text field at an explicit position, without a label.
+    pub fn text_field_at(
+        &mut self,
+        key: &str,
+        r: Rect,
+        value: &mut String,
+        placeholder: &str,
+        secret: bool,
+    ) -> bool {
+        let t = self.theme;
+        let wid = self.wid(key);
         self.mem.focus_order.push(wid);
-        let (_, lh) = self.measure(label, t.small, FontWeight::Medium);
-        let lr = self.allocate(lh + 6.0);
-        self.draw_text(label, lr.x, lr.y, t.small, FontWeight::Medium, t.text_dim);
-        let r = self.allocate(44.0);
         let hovered = self.hovered(r);
         if self.input.pressed && hovered {
             self.mem.focus = Some(wid);
@@ -380,20 +894,27 @@ impl<'a, 'p> Ui<'a, 'p> {
                 }
             }
         }
-        self.fill(
-            r,
-            t.radius,
-            if hovered || focused {
-                t.surface_hover
-            } else {
-                t.surface
-            },
-        );
+        if focused {
+            // Focus ring outside the field.
+            self.stroke(
+                Rect::new(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0),
+                radius::M + 3.0,
+                3.0,
+                t.accent.with_alpha(70),
+            );
+        }
+        self.fill(r, radius::M, t.field);
         self.stroke(
             r,
-            t.radius,
-            if focused { 2.0 } else { 1.0 },
-            if focused { t.accent } else { t.border },
+            radius::M,
+            1.0,
+            if focused {
+                t.accent
+            } else if hovered {
+                t.border.mix(t.text, 0.15)
+            } else {
+                t.border
+            },
         );
         let shown: String = if secret {
             "•".repeat(value.chars().count())
@@ -401,179 +922,324 @@ impl<'a, 'p> Ui<'a, 'p> {
             value.clone()
         };
         let (text, color) = if shown.is_empty() {
-            (placeholder.to_string(), t.text_dim.mix(t.bg, 0.3))
+            (placeholder.to_string(), t.text_faint)
         } else {
             (shown, t.text)
         };
-        let (tw, th) = self.measure(&text, t.body, FontWeight::Regular);
+        let room = r.w - 2.0 * space::M;
+        // Long values scroll: show their end.
+        let mut text = text;
+        while !text.is_empty() && self.measure(&text, text::BODY, FontWeight::Regular).0 > room {
+            text.remove(0);
+        }
+        let (tw, th) = self.measure(&text, text::BODY, FontWeight::Regular);
         let ty = r.y + (r.h - th) / 2.0;
-        self.draw_text(&text, r.x + 14.0, ty, t.body, FontWeight::Regular, color);
+        self.draw_text(
+            &text,
+            r.x + space::M,
+            ty,
+            text::BODY,
+            FontWeight::Regular,
+            color,
+        );
         if focused {
             self.mem.animating = true;
-            let blink = ((self.mem.seconds() * 2.0) as u32).is_multiple_of(2);
+            let blink = ((self.mem.seconds() * 1.8) as u32).is_multiple_of(2);
             if blink {
-                let cx = r.x + 14.0 + if value.is_empty() { 0.0 } else { tw } + 1.0;
-                self.fill(Rect::new(cx, r.y + 11.0, 2.0, r.h - 22.0), 1.0, t.accent);
+                let cx = r.x + space::M + if value.is_empty() { 0.0 } else { tw } + 1.0;
+                self.fill(Rect::new(cx, r.y + 10.0, 1.5, r.h - 20.0), 0.75, t.accent);
             }
         }
-        self.space(t.spacing);
         changed
     }
 
-    /// A selectable row with a title and a detail line. Returns true when clicked.
-    pub fn list_row(&mut self, key: &str, title: &str, detail: &str, selected: bool) -> bool {
+    /// One choice out of `options`, as a full-width row of segments.
+    pub fn segmented(&mut self, key: &str, options: &[&str], selected: &mut usize) -> bool {
+        let r = self.allocate(size::CONTROL);
+        let changed = self.segmented_at(key, r, options, selected);
+        self.space(space::M);
+        changed
+    }
+
+    /// A segmented control in `r`. Returns true when the choice changes.
+    pub fn segmented_at(
+        &mut self,
+        key: &str,
+        r: Rect,
+        options: &[&str],
+        selected: &mut usize,
+    ) -> bool {
         let t = self.theme;
-        let r = self.allocate(64.0);
-        let (hovered, clicked) = self.interact(id(key), r);
-        let bg = if selected {
-            t.accent.mix(t.surface, 0.82)
-        } else if hovered {
-            t.surface_hover
-        } else {
-            t.surface
-        };
-        self.fill(r, t.radius, bg);
-        self.stroke(
-            r,
-            t.radius,
-            if selected { 2.0 } else { 1.0 },
-            if selected { t.accent } else { t.border },
-        );
-        // Radio dot
-        let (cx, cy) = (r.x + 26.0, r.y + r.h / 2.0);
-        canvas::fill_circle(
-            self.pix,
-            cx,
-            cy,
-            9.0,
-            if selected { t.accent } else { t.border },
-        );
-        canvas::fill_circle(
-            self.pix,
-            cx,
-            cy,
-            if selected { 4.0 } else { 7.5 },
-            if selected { t.on_accent } else { bg },
-        );
-        self.draw_text(
-            title,
-            r.x + 50.0,
-            r.y + 12.0,
-            t.body,
-            FontWeight::Medium,
-            t.text,
-        );
-        self.draw_text(
-            detail,
-            r.x + 50.0,
-            r.y + 35.0,
-            t.small,
-            FontWeight::Regular,
-            t.text_dim,
-        );
-        self.space(8.0);
-        clicked
+        let n = options.len().max(1) as f32;
+        let inner = r.shrink(2.0);
+        let w = inner.w / n;
+        self.fill(r, radius::M, t.field);
+        self.stroke(r, radius::M, 1.0, t.border);
+        let mut changed = false;
+        for (i, opt) in options.iter().enumerate() {
+            let cell = Rect::new(inner.x + i as f32 * w, inner.y, w, inner.h);
+            let (hovered, clicked) = self.interact(self.wid(&format!("{key}/{opt}")), cell);
+            if clicked && *selected != i {
+                *selected = i;
+                changed = true;
+            }
+            let on = *selected == i;
+            if on {
+                self.shadow(cell, radius::S, elevation::LOW);
+                self.fill(cell, radius::S, t.surface_active);
+            } else if hovered {
+                self.fill(cell, radius::S, t.surface);
+            }
+            let fg = if on { t.text } else { t.text_dim };
+            let ow = self
+                .measure(opt, text::SMALL, FontWeight::Medium)
+                .0
+                .min(cell.w - 8.0);
+            self.text_in(
+                opt,
+                cell.center(ow, cell.h),
+                text::SMALL,
+                FontWeight::Medium,
+                fg,
+                false,
+            );
+        }
+        changed
     }
 
     /// Progress bar. `fraction` None draws an indeterminate sweep.
     pub fn progress(&mut self, fraction: Option<f32>) {
         let t = self.theme;
-        let r = self.allocate(10.0);
-        self.fill(r, 5.0, t.surface_hover);
+        let r = self.allocate(6.0);
+        self.fill(r, 3.0, t.surface_active);
         match fraction {
             Some(f) => {
-                let w = (r.w * f.clamp(0.0, 1.0)).max(10.0);
-                self.fill(Rect::new(r.x, r.y, w, r.h), 5.0, t.accent);
+                let w = (r.w * f.clamp(0.0, 1.0)).max(6.0);
+                self.fill(Rect::new(r.x, r.y, w, r.h), 3.0, t.accent);
             }
             None => {
                 self.mem.animating = true;
                 let s = self.mem.seconds();
-                let seg = r.w * 0.25;
-                let x = r.x + ((s * 0.6).fract() * (r.w + seg)) - seg;
+                let seg = r.w * 0.3;
+                let x = r.x + ((s * 0.55).fract() * (r.w + seg)) - seg;
                 let x0 = x.max(r.x);
                 let x1 = (x + seg).min(r.right());
                 if x1 > x0 {
-                    self.fill(Rect::new(x0, r.y, x1 - x0, r.h), 5.0, t.accent);
+                    self.fill(Rect::new(x0, r.y, x1 - x0, r.h), 3.0, t.accent);
                 }
             }
         }
-        self.space(t.spacing);
+        self.space(space::M);
+    }
+
+    /// A spinning arc centred at (cx, cy).
+    pub fn spinner(&mut self, cx: f32, cy: f32, r: f32) {
+        self.mem.animating = true;
+        let s = self.mem.seconds();
+        let t = self.theme;
+        canvas::stroke_circle(self.pix, cx, cy, r, 2.0, t.surface_active);
+        let a = s * 300.0;
+        canvas::stroke_arc(self.pix, cx, cy, r, a, a + 100.0, 2.0, t.accent);
+    }
+
+    /// A line with a spinner and a message: something is loading.
+    pub fn loading(&mut self, message: &str) {
+        let r = self.allocate(size::ROW);
+        self.spinner(r.x + space::S + 2.0, r.y + r.h / 2.0, 8.0);
+        let c = self.theme.text_dim;
+        self.text_in(
+            message,
+            Rect::new(r.x + space::XL + 4.0, r.y, r.w - 32.0, r.h),
+            text::BODY,
+            FontWeight::Regular,
+            c,
+            false,
+        );
     }
 
     /// A step marker: done (check), current (filled), or upcoming (ring).
     pub fn step(&mut self, label: &str, state: StepState) {
         let t = self.theme;
-        let r = self.allocate(34.0);
-        let (cx, cy) = (r.x + 12.0, r.y + 14.0);
+        let r = self.allocate(36.0);
+        let (cx, cy) = (r.x + 10.0, r.y + r.h / 2.0);
         match state {
             StepState::Done => {
-                canvas::fill_circle(self.pix, cx, cy, 10.0, t.success);
-                canvas::stroke_polyline(
+                canvas::fill_circle(self.pix, cx, cy, 9.0, t.accent_subtle);
+                check_mark(
                     self.pix,
-                    &[(cx - 4.5, cy), (cx - 1.0, cy + 3.5), (cx + 5.0, cy - 3.5)],
-                    2.2,
-                    t.bg,
+                    Rect::new(cx - 6.0, cy - 6.0, 12.0, 12.0),
+                    t.accent,
                 );
             }
             StepState::Current => {
-                canvas::fill_circle(self.pix, cx, cy, 10.0, t.accent);
-                canvas::fill_circle(self.pix, cx, cy, 4.0, t.on_accent);
+                canvas::fill_circle(self.pix, cx, cy, 9.0, t.accent);
+                canvas::fill_circle(self.pix, cx, cy, 3.5, t.on_accent);
             }
             StepState::Todo => {
-                canvas::fill_circle(self.pix, cx, cy, 10.0, t.border);
-                canvas::fill_circle(self.pix, cx, cy, 8.0, t.bg);
+                canvas::stroke_circle(self.pix, cx, cy, 8.0, 1.5, t.border.mix(t.text, 0.12));
             }
             StepState::Failed => {
-                canvas::fill_circle(self.pix, cx, cy, 10.0, t.danger);
+                canvas::fill_circle(self.pix, cx, cy, 9.0, t.danger);
+                let s = 3.5;
                 canvas::stroke_polyline(
                     self.pix,
-                    &[(cx - 4.0, cy - 4.0), (cx + 4.0, cy + 4.0)],
-                    2.2,
+                    &[(cx - s, cy - s), (cx + s, cy + s)],
+                    1.8,
                     t.on_accent,
                 );
                 canvas::stroke_polyline(
                     self.pix,
-                    &[(cx + 4.0, cy - 4.0), (cx - 4.0, cy + 4.0)],
-                    2.2,
+                    &[(cx + s, cy - s), (cx - s, cy + s)],
+                    1.8,
                     t.on_accent,
                 );
             }
         }
-        let color = if state == StepState::Todo {
-            t.text_dim
-        } else {
-            t.text
+        let (color, weight) = match state {
+            StepState::Current => (t.text, FontWeight::Medium),
+            StepState::Todo => (t.text_faint, FontWeight::Regular),
+            _ => (t.text_dim, FontWeight::Regular),
         };
-        let weight = if state == StepState::Current {
-            FontWeight::Medium
-        } else {
-            FontWeight::Regular
-        };
-        self.draw_text(label, r.x + 34.0, r.y + 4.0, t.body, weight, color);
+        self.text_in(
+            label,
+            Rect::new(r.x + 30.0, r.y, r.w - 30.0, r.h),
+            text::BODY,
+            weight,
+            color,
+            false,
+        );
     }
 
-    /// A tinted callout box with text.
+    /// A tinted message box: `color` is t.danger, t.success, t.warning or t.accent.
     pub fn callout(&mut self, text: &str, color: Color) {
         let t = self.theme;
         let w = self.area.w;
+        let tw = w - 2.0 * space::L - 24.0;
         let (_, h) = self
             .text
-            .measure(text, t.body, FontWeight::Regular, Some(w - 36.0));
-        let r = self.allocate(h + 28.0);
-        self.fill(r, t.radius, color.mix(t.bg, 0.85));
-        self.fill(Rect::new(r.x, r.y, 4.0, r.h), 2.0, color);
+            .measure(text, text::BODY, FontWeight::Regular, Some(tw));
+        let r = self.allocate(h.max(20.0) + 2.0 * space::M);
+        self.fill(r, radius::M, t.bg.mix(color, 0.12));
+        self.stroke(r, radius::M, 1.0, t.bg.mix(color, 0.35));
+        canvas::fill_circle(
+            self.pix,
+            r.x + space::L + 4.0,
+            r.y + space::M + 10.0,
+            4.0,
+            color,
+        );
         self.text.draw(
             self.pix,
             text,
-            r.x + 20.0,
-            r.y + 14.0,
-            t.body,
+            r.x + space::L + 20.0,
+            r.y + space::M,
+            text::BODY,
             FontWeight::Regular,
             t.text,
-            Some(w - 36.0),
+            Some(tw),
         );
-        self.space(t.spacing);
+        self.space(space::M);
     }
+
+    /// A round avatar with the name's initial, centred at (cx, cy).
+    pub fn avatar(&mut self, name: &str, cx: f32, cy: f32, r: f32) {
+        let t = self.theme;
+        canvas::fill_circle(self.pix, cx, cy, r, t.surface_active);
+        canvas::stroke_circle(
+            self.pix,
+            cx,
+            cy,
+            r - 0.5,
+            1.0,
+            Color::hex(0xffffff).with_alpha(30),
+        );
+        let letter: String = name
+            .chars()
+            .find(|c| c.is_alphanumeric())
+            .map(|c| c.to_uppercase().collect())
+            .unwrap_or_else(|| "?".into());
+        let size = (r * 0.9).round();
+        let (lw, lh) = self.measure(&letter, size, FontWeight::Medium);
+        self.draw_text(
+            &letter,
+            cx - lw / 2.0,
+            cy - lh / 2.0,
+            size,
+            FontWeight::Medium,
+            t.text,
+        );
+    }
+
+    /// A password field with a go button inside it (lock and login screens).
+    /// Returns true when the user submits (button or Enter).
+    pub fn password_entry(&mut self, key: &str, r: Rect, value: &mut String, busy: bool) -> bool {
+        let t = self.theme;
+        let placeholder = if busy { "Checking…" } else { "Password" };
+        self.text_field_at(key, r, value, placeholder, true);
+        let go = Rect::new(r.right() - 37.0, r.y + (r.h - 32.0) / 2.0, 32.0, 32.0);
+        let ready = !busy && !value.is_empty();
+        let (hovered, clicked) = self.interact_at(&format!("{key}/go"), go);
+        if busy {
+            self.spinner(go.x + 16.0, go.y + 16.0, 8.0);
+        } else {
+            self.fill(
+                go,
+                radius::S,
+                if !ready {
+                    t.surface_active
+                } else if hovered {
+                    t.accent_hover
+                } else {
+                    t.accent
+                },
+            );
+            self.glyph(
+                crate::glyphs::Glyph::ChevronRight,
+                go.center(16.0, 16.0),
+                if ready { t.on_accent } else { t.text_faint },
+            );
+        }
+        ready && (clicked || self.input.keys.contains(&Key::Enter))
+    }
+
+    /// An empty-state message, centred in the rest of the area.
+    pub fn empty_state(&mut self, title: &str, detail: &str) {
+        let t = self.theme;
+        let r = self.allocate(96.0);
+        let (tw, _) = self.measure(title, text::LARGE, FontWeight::Medium);
+        self.draw_text(
+            title,
+            r.x + (r.w - tw) / 2.0,
+            r.y + 28.0,
+            text::LARGE,
+            FontWeight::Medium,
+            t.text,
+        );
+        let (dw, _) = self.measure(detail, text::SMALL, FontWeight::Regular);
+        self.draw_text(
+            detail,
+            r.x + (r.w - dw) / 2.0,
+            r.y + 54.0,
+            text::SMALL,
+            FontWeight::Regular,
+            t.text_dim,
+        );
+    }
+}
+
+/// A check mark filling `r`.
+pub fn check_mark(pix: &mut PixmapMut, r: Rect, color: Color) {
+    let (x, y, s) = (r.x, r.y, r.w);
+    canvas::stroke_polyline(
+        pix,
+        &[
+            (x + s * 0.15, y + s * 0.52),
+            (x + s * 0.4, y + s * 0.76),
+            (x + s * 0.86, y + s * 0.26),
+        ],
+        1.8,
+        color,
+    );
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

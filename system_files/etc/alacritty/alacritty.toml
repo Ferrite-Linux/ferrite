@@ -1,6 +1,6 @@
 # Ferrite's default terminal look. Your own ~/.config/alacritty/alacritty.toml wins.
 [window]
-padding = { x = 10, y = 8 }
+padding = { x = 14, y = 12 }
 decorations = "Full"
 dynamic_title = true
 
@@ -9,15 +9,15 @@ normal = { family = "Noto Sans Mono" }
 size = 11.5
 
 [colors.primary]
-background = "#15110e"
-foreground = "#f3ebe6"
+background = "#161312"
+foreground = "#f4efec"
 
 [colors.cursor]
-cursor = "#d9631e"
-text = "#15110e"
+cursor = "#df6a2b"
+text = "#161312"
 
 [colors.selection]
-background = "#3b2f27"
+background = "#3a312c"
 text = "CellForeground"
 
 [colors.normal]

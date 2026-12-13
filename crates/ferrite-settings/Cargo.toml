@@ -1,0 +1,11 @@
+[package]
+name = "ferrite-settings"
+description = "Ferrite's Settings app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ferrite-ui = { path = "../ferrite-ui" }
+ferrite-config = { path = "../ferrite-config" }
+serde_json = "1"

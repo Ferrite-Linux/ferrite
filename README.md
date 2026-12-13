@@ -32,6 +32,8 @@ crates/                    Ferrite's Rust code (one Cargo workspace)
   ferrite-cli/               `ferrite` command (also `dnf` on a booted system): info, status,
                              update, rollback, install/remove/packages/reset, firstboot
   ferrite-greeter/           login screen
+  ferrite-settings/          Settings app
+  ferrite-config/            desktop settings file shared by the compositor and Settings
   ferrite-ui/                Ferrite's own GUI toolkit
   ferrite-comp/              Wayland compositor (Smithay)
   ferrite-installer/         graphical installer
@@ -122,11 +124,32 @@ Ferrite's own Rust code on `ferrite-ui`; no GTK, no Qt:
   menu with Log out / Restart / Shut down), an app launcher with search (it lists
   every installed `.desktop` app, Flatpaks included) and titlebars for windows
   (server-side decorations: drag to move, double-click or the button to maximize,
-  minimize, close, drag the edges to resize).
+  minimize, close, drag the edges to resize). The power menu also has Settings
+  and Lock.
+- **Settings**: `ferrite-settings`. Appearance (accent colour, wallpaper or your
+  own PNG), Displays (on/off, resolution, primary, arrangement), Keyboard & mouse
+  (layout, pointer speed, natural scrolling, tap to click), Network (status, Wi-Fi
+  with NetworkManager), Notifications & lock (do not disturb, idle lock time),
+  Date & time (time zone, automatic time, 24-hour clock), About. Changes are saved
+  to `~/.config/ferrite/desktop.toml`; the compositor notices and applies them at
+  once.
+- **Multiple monitors**: every connected display is used, side by side; plug and
+  unplug while running. The panel sits on the primary display.
+- **X11 apps**: run through Xwayland (started with the desktop), with titlebars,
+  taskbar buttons and window management like Wayland apps.
+- **Notifications**: the compositor is the session's
+  `org.freedesktop.Notifications` service; notifications appear top right (click
+  to open, × to dismiss, action buttons) and expire after a few seconds. Try
+  `notify-send Hello World`.
+- **Lock screen**: Super+L, the power menu, `loginctl lock-session`, before
+  sleep, and after the idle time set in Settings (10 minutes by default). The
+  password is checked through PAM (`/etc/pam.d/ferrite-lock`).
 - **Icons**: apps show their own icon (from the hicolor icon theme or
   `/usr/share/pixmaps`, SVG or PNG; `ferrite_ui::icons`) in the launcher, on panel
   buttons and in titlebars; apps without one get a coloured letter tile.
 - **Terminal**: Alacritty (also Rust), themed in `/etc/alacritty/alacritty.toml`.
+- **Look**: one design system for all of it (Inter type, one line-icon set,
+  spacing and colour tokens, soft shadows); see [docs/design.md](docs/design.md).
 
 | Shortcut | Does |
 |---|---|
@@ -134,14 +157,15 @@ Ferrite's own Rust code on `ferrite-ui`; no GTK, no Qt:
 | Super+Enter | Terminal |
 | Super+Q, Alt+F4 | Close the window |
 | Super+Up / Super+Down | Maximize / minimize |
+| Super+L | Lock the screen |
 | Alt+Tab | Next window |
 | Super+drag | Move a window from anywhere |
 | Ctrl+Alt+Backspace | Log out |
 
 Logs: `journalctl -t ferrite-desktop` (your session) and `-t ferrite-greeter`.
 
-Not there yet: multiple monitors, keyboard layout setting, a settings app,
-notifications, screen lock, X11 apps (no XWayland).
+Not there yet: per-display scaling (HiDPI), copy and paste between X11 and Wayland
+apps, a file manager, a polkit agent (password prompts for admin actions).
 
 ## Installing software
 
@@ -174,6 +198,8 @@ All Rust, no GTK, no Qt, no Anaconda:
 | `crates/ferrite-ui` | Ferrite's own widget toolkit. Immediate-mode widgets drawn with tiny-skia, text with cosmic-text, shown through Wayland shm (smithay-client-toolkit). `render_png` draws any app to a PNG without a display. |
 | `crates/ferrite-comp` | Wayland compositor on Smithay. DRM/KMS + GBM/EGL (GLES, works on llvmpipe too), libinput, libseat. xdg-shell, xdg-decoration, wlr-layer-shell, fullscreen, own cursor. `--desktop` adds the shell and window management (see Desktop); `ferrite-comp -- CMD` is kiosk mode for one fullscreen app. Ctrl+Alt+F<n> switches VT. |
 | `crates/ferrite-greeter` | The login screen (greetd IPC). |
+| `crates/ferrite-settings` | The Settings app. `--screenshot DIR` renders every page. |
+| `crates/ferrite-config` | `~/.config/ferrite/desktop.toml`: the desktop settings, shared by the compositor and Settings. |
 | `crates/ferrite-installer` | Graphical installer: Welcome, Disk, Account, Review, Install. Writes the image with `bootc install to-disk`, then stages the account in `/etc/ferrite/firstboot.json` (SHA-512 crypt hash); `ferrite-firstboot.service` runs `ferrite firstboot` to create the user on first boot. |
 
 ```sh
@@ -210,9 +236,10 @@ and other tools rely on it). Ferrite's own version is `FERRITE_VERSION` and `PRE
 - [x] Ferrite package/update tool in Rust (`ferrite install/remove/update`, `dnf` shim)
 - [ ] Image signing (cosign / sigstore) and `bootc` signature enforcement
 - [ ] Plymouth boot splash + GRUB theme
-- [x] Wayland compositor on [smithay](https://github.com/Smithay/smithay) (`ferrite-comp`; single output for now)
+- [x] Wayland compositor on [smithay](https://github.com/Smithay/smithay) (`ferrite-comp`)
 - [x] Own GUI toolkit (`ferrite-ui`) and graphical installer (`ferrite-installer`)
 - [x] Live installer ISO that boots straight into `ferrite-comp` + `ferrite-installer`
 - [x] Ferrite DE: login screen, panel, launcher, titlebars, move/resize/maximize/minimize
-- [ ] Compositor: hotplug + multi-monitor, keyboard layouts, tiling, XWayland
-- [ ] Settings app, notifications, screen lock, file manager (all on `ferrite-ui`)
+- [x] Compositor: hotplug + multi-monitor, keyboard layouts, XWayland
+- [x] Settings app, notifications, screen lock (all on `ferrite-ui`)
+- [ ] HiDPI scaling, X11/Wayland clipboard, tiling, polkit agent, file manager

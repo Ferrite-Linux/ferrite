@@ -11,7 +11,8 @@ mod greetd;
 
 use std::sync::mpsc::{Receiver, channel};
 
-use ferrite_ui::{App, ButtonKind, Color, FontWeight, Rect, Ui, WindowOptions};
+use ferrite_ui::theme::text;
+use ferrite_ui::{App, FontWeight, Glyph, Image, Rect, Ui, WindowOptions, radius, space};
 
 /// The desktop session; its log goes to the journal (`journalctl -t ferrite-desktop`).
 const SESSION: &[&str] = &[
@@ -64,6 +65,9 @@ struct Greeter {
     done: bool,
     hostname: String,
     first_frame: bool,
+    /// The blurred wallpaper behind everything, for the window's size.
+    backdrop: Option<Image>,
+    clock: String,
 }
 
 impl Greeter {
@@ -80,6 +84,8 @@ impl Greeter {
                 .map(|h| h.trim().to_string())
                 .unwrap_or_default(),
             first_frame: true,
+            backdrop: None,
+            clock: clock(),
         }
     }
 
@@ -116,133 +122,228 @@ impl App for Greeter {
     fn frame(&mut self, ui: &mut Ui) {
         let t = ui.theme.clone();
         let (w, h) = (ui.width(), ui.area.h);
-        // Warm glow behind the card
-        ui.fill(Rect::new(0.0, 0.0, w, h), 0.0, Color::hex(0x120e0c));
-
-        let card_w = 420.0f32.min(w - 40.0);
-        let rows = self.users.len().clamp(1, 4) as f32;
-        let card_h = 250.0
-            + if self.users.is_empty() {
-                70.0
-            } else {
-                rows * 72.0
-            }
-            + 60.0
-            + if self.error.is_some() { 70.0 } else { 0.0 };
-        let card = Rect::new(
-            (w - card_w) / 2.0,
-            (h - card_h) / 2.0 - 20.0,
-            card_w,
-            card_h,
-        );
-        ui.fill(card, 18.0, t.bg);
-        ui.stroke(card, 18.0, 1.0, t.border);
-        ui.logo(card.x + card.w / 2.0, card.y + 52.0, 56.0);
-
-        let inner = Rect::new(card.x + 32.0, card.y + 96.0, card.w - 64.0, card.h - 110.0);
-        let busy = self.pending.is_some();
-        let mut submit = ui.input.keys.contains(&ferrite_ui::Key::Enter);
-        ui.scope(inner, |ui| {
-            let title = "Welcome to Ferrite";
-            let (tw, _) = ui.measure(title, t.heading, FontWeight::Bold);
-            let r = ui.allocate(32.0);
-            ui.draw_text(
-                title,
-                r.x + (r.w - tw) / 2.0,
-                r.y,
-                t.heading,
-                FontWeight::Bold,
-                t.text,
+        // The same backdrop and clock as the lock screen.
+        if self
+            .backdrop
+            .as_ref()
+            .is_none_or(|b| b.width != w as u32 || b.height != h as u32)
+        {
+            let (_, top, bottom, glow) = ferrite_config::WALLPAPERS[0];
+            let small = ferrite_ui::wallpaper::render(
+                (w as u32 / 24).max(4),
+                (h as u32 / 24).max(4),
+                top,
+                bottom,
+                glow,
             );
-            let sub = if self.hostname.is_empty() {
-                "Sign in".to_string()
-            } else {
-                format!("Sign in to {}", self.hostname)
-            };
-            let (sw, _) = ui.measure(&sub, t.small, FontWeight::Regular);
-            let r = ui.allocate(28.0);
-            ui.draw_text(
-                &sub,
-                r.x + (r.w - sw) / 2.0,
-                r.y,
-                t.small,
-                FontWeight::Regular,
+            self.backdrop = Some(ferrite_ui::wallpaper::backdrop(&small, w as u32, h as u32));
+        }
+        if let Some(b) = &self.backdrop {
+            ui.image(b, Rect::new(0.0, 0.0, w, h));
+        }
+        let (cw, ch) = ui.measure(&self.clock, text::DISPLAY, FontWeight::Light);
+        let top = (h * 0.14).max(30.0);
+        ui.draw_text(
+            &self.clock,
+            (w - cw) / 2.0,
+            top,
+            text::DISPLAY,
+            FontWeight::Light,
+            t.text,
+        );
+        let date = chrono::Local::now().format("%A %-d %B").to_string();
+        let (dw, _) = ui.measure(&date, text::TITLE3, FontWeight::Regular);
+        ui.draw_text(
+            &date,
+            (w - dw) / 2.0,
+            top + ch + space::XS,
+            text::TITLE3,
+            FontWeight::Regular,
+            t.text.mix(t.text_dim, 0.5),
+        );
+
+        let col_w = 300.0;
+        let col = Rect::new(
+            (w - col_w) / 2.0,
+            (h * 0.48).max(top + ch + 70.0),
+            col_w,
+            300.0,
+        );
+        let busy = self.pending.is_some();
+        let mut submit = false;
+        let mut y = col.y;
+        if self.users.is_empty() {
+            ui.glyph(
+                Glyph::User,
+                Rect::new(col.x + col.w / 2.0 - 24.0, y + 12.0, 48.0, 48.0),
                 t.text_dim,
             );
-            ui.space(6.0);
-
-            if self.users.is_empty() {
-                ui.text_field("Username", &mut self.username, "Your username", false);
+            y += 96.0;
+            ui.scope(Rect::new(col.x, y, col.w, 60.0), |ui| {
+                ui.text_field_at(
+                    "Username",
+                    Rect::new(ui.area.x, ui.area.y, col.w, 42.0),
+                    &mut self.username,
+                    "Username",
+                    false,
+                );
+            });
+            y += 42.0 + space::S;
+        } else {
+            let u = &self.users[self.selected];
+            let name = if u.full_name.is_empty() {
+                u.name.clone()
             } else {
-                for (i, u) in self.users.iter().enumerate().take(4) {
-                    if ui.list_row(
-                        &format!("user:{}", u.name),
-                        &u.full_name,
-                        &u.name,
-                        i == self.selected,
-                    ) {
-                        self.selected = i;
-                        self.password.clear();
-                        self.error = None;
-                    }
+                u.full_name.clone()
+            };
+            ui.avatar(&name, col.x + col.w / 2.0, y + 36.0, 36.0);
+            let (nw, _) = ui.measure(&name, text::TITLE3, FontWeight::Semibold);
+            ui.draw_text(
+                &name,
+                col.x + (col.w - nw) / 2.0,
+                y + 84.0,
+                text::TITLE3,
+                FontWeight::Semibold,
+                t.text,
+            );
+            y += 124.0;
+        }
+        if self.first_frame {
+            ui.mem.focus = Some(ferrite_ui::ui::id("Password"));
+        }
+        let field = Rect::new(col.x, y, col.w, 42.0);
+        if ui.password_entry("Password", field, &mut self.password, busy) {
+            submit = true;
+        }
+        y = field.bottom() + space::M;
+        if let Some(e) = &self.error {
+            let (ew, _) = ui.measure(e, text::SMALL, FontWeight::Medium);
+            ui.draw_text(
+                e,
+                col.x + (col.w - ew.min(col.w)) / 2.0,
+                y,
+                text::SMALL,
+                FontWeight::Medium,
+                t.danger.mix(t.text, 0.35),
+            );
+        }
+        y += 40.0;
+        // Other accounts: small chips to switch to.
+        if self.users.len() > 1 {
+            let chips: Vec<(usize, String)> = self
+                .users
+                .iter()
+                .enumerate()
+                .take(5)
+                .map(|(i, u)| {
+                    (
+                        i,
+                        if u.full_name.is_empty() {
+                            u.name.clone()
+                        } else {
+                            u.full_name.clone()
+                        },
+                    )
+                })
+                .collect();
+            let widths: Vec<f32> = chips
+                .iter()
+                .map(|(_, n)| ui.measure(n, text::SMALL, FontWeight::Medium).0 + 44.0)
+                .collect();
+            let total: f32 = widths.iter().sum::<f32>() + space::S * (chips.len() - 1) as f32;
+            let mut x = (w - total) / 2.0;
+            for ((i, n), cwid) in chips.iter().zip(widths) {
+                let r = Rect::new(x, y, cwid, 32.0);
+                let (hovered, clicked) = ui.interact_at(&format!("user:{i}"), r);
+                let on = *i == self.selected;
+                ui.fill(
+                    r,
+                    16.0,
+                    if on {
+                        t.surface_active
+                    } else if hovered {
+                        t.surface_hover
+                    } else {
+                        t.surface.with_alpha(180)
+                    },
+                );
+                ui.avatar(n, r.x + 16.0, r.y + 16.0, 11.0);
+                ui.text_in(
+                    n,
+                    Rect::new(r.x + 34.0, r.y, cwid - 42.0, r.h),
+                    text::SMALL,
+                    FontWeight::Medium,
+                    if on { t.text } else { t.text_dim },
+                    false,
+                );
+                if clicked && !on {
+                    self.selected = *i;
+                    self.password.clear();
+                    self.error = None;
+                    self.first_frame = true;
                 }
+                x += cwid + space::S;
             }
-            if self.first_frame {
-                ui.mem.focus = Some(ferrite_ui::ui::id("Password"));
-            }
-            ui.text_field("Password", &mut self.password, "", true);
-            let label = if busy { "Signing in…" } else { "Sign in" };
-            let r = ui.allocate(44.0);
-            if ui.button_at(label, r, ButtonKind::Primary, !busy) {
-                submit = true;
-            }
-            if let Some(e) = &self.error {
-                ui.space(10.0);
-                ui.callout(e, t.danger);
-            }
-        });
+        }
         self.first_frame = false;
         if submit && !busy {
             self.submit();
         }
 
-        // Power buttons, bottom right
-        let bw = 120.0;
-        let y = h - 64.0;
-        if ui.button_at(
-            "Shut down",
-            Rect::new(w - bw - 24.0, y, bw, 40.0),
-            ButtonKind::Secondary,
-            true,
-        ) {
-            let _ = std::process::Command::new("systemctl")
-                .arg("poweroff")
-                .spawn();
-        }
-        if ui.button_at(
-            "Restart",
-            Rect::new(w - 2.0 * bw - 36.0, y, bw, 40.0),
-            ButtonKind::Secondary,
-            true,
-        ) {
-            let _ = std::process::Command::new("systemctl")
-                .arg("reboot")
-                .spawn();
-        }
+        // Bottom bar: the system on the left, power on the right.
+        let by = h - space::XL - 32.0;
         let os = os_name();
-        ui.draw_text(
-            &os,
-            24.0,
-            y + 11.0,
-            t.small,
+        let label = if self.hostname.is_empty() {
+            os
+        } else {
+            format!("{os} · {}", self.hostname)
+        };
+        ui.text_in(
+            &label,
+            Rect::new(space::XL, by, w / 2.0, 32.0),
+            text::SMALL,
             FontWeight::Regular,
             t.text_dim,
+            false,
         );
+        let mut x = w - space::XL;
+        for (label, glyph, cmd) in [
+            ("Shut down", Glyph::Power, "poweroff"),
+            ("Restart", Glyph::Restart, "reboot"),
+        ] {
+            let bw = ui.measure(label, text::SMALL, FontWeight::Medium).0 + 44.0;
+            x -= bw;
+            let r = Rect::new(x, by, bw, 32.0);
+            let (hovered, clicked) = ui.interact_at(cmd, r);
+            if hovered {
+                ui.fill(r, radius::M, t.surface_hover.with_alpha(200));
+            }
+            ui.glyph(
+                glyph,
+                Rect::new(r.x + 12.0, r.y + 8.0, 16.0, 16.0),
+                t.text_dim,
+            );
+            ui.text_in(
+                label,
+                Rect::new(r.x + 34.0, r.y, bw - 40.0, r.h),
+                text::SMALL,
+                FontWeight::Medium,
+                if hovered { t.text } else { t.text_dim },
+                false,
+            );
+            if clicked {
+                let _ = std::process::Command::new("systemctl").arg(cmd).spawn();
+            }
+            x -= space::XS;
+        }
     }
 
     fn poll(&mut self) -> bool {
+        let now = clock();
+        let tick = now != self.clock;
+        self.clock = now;
         let Some(rx) = &self.pending else {
-            return false;
+            return tick;
         };
         match rx.try_recv() {
             Ok(Ok(())) => {
@@ -255,13 +356,17 @@ impl App for Greeter {
                 self.first_frame = true; // focus the password again
                 true
             }
-            Err(_) => false,
+            Err(_) => tick,
         }
     }
 
     fn should_exit(&self) -> bool {
         self.done
     }
+}
+
+fn clock() -> String {
+    chrono::Local::now().format("%H:%M").to_string()
 }
 
 fn os_name() -> String {

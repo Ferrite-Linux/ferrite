@@ -2,7 +2,10 @@
 
 use std::sync::mpsc::{Receiver, channel};
 
-use ferrite_ui::{ButtonKind, FontWeight, Key, Rect, StepState, Ui};
+use ferrite_ui::theme::text;
+use ferrite_ui::{
+    ButtonKind, FontWeight, Glyph, Key, Rect, StepState, Ui, canvas, radius, size, space,
+};
 
 use crate::disks::{self, Disk};
 use crate::install::{self, Plan, Progress};
@@ -195,29 +198,30 @@ impl ferrite_ui::App for Installer {
     fn frame(&mut self, ui: &mut Ui) {
         let full = ui.area;
         let t = ui.theme.clone();
-        // Sidebar
-        let side = Rect::new(0.0, 0.0, 280.0, full.h);
-        ui.fill(side, 0.0, t.surface);
+        // Sidebar: the mark, the name, the steps.
+        let side = Rect::new(0.0, 0.0, 264.0, full.h);
+        ui.fill(side, 0.0, t.chrome);
         ui.fill(
             Rect::new(side.right() - 1.0, 0.0, 1.0, full.h),
             0.0,
-            t.border,
+            t.separator,
         );
-        ui.logo(side.x + 54.0, 66.0, 52.0);
+        let pad = space::XL;
+        ui.logo(side.x + pad + 18.0, 56.0, 36.0);
         ui.draw_text(
             "Ferrite",
-            side.x + 92.0,
-            47.0,
-            24.0,
-            FontWeight::Bold,
+            side.x + pad + 46.0,
+            36.0,
+            text::TITLE3,
+            FontWeight::Semibold,
             t.text,
         );
         let ver = format!("Installer · {}", self.config.version);
         ui.draw_text(
             &ver,
-            side.x + 92.0,
-            76.0,
-            t.small,
+            side.x + pad + 46.0,
+            60.0,
+            text::SMALL,
             FontWeight::Regular,
             t.text_dim,
         );
@@ -226,7 +230,7 @@ impl ferrite_ui::App for Installer {
             .position(|(p, _)| *p == self.page)
             .unwrap_or(NAV.len() - 1);
         ui.scope(
-            Rect::new(side.x + 32.0, 140.0, side.w - 48.0, 300.0),
+            Rect::new(side.x + pad, 118.0, side.w - 2.0 * pad, 300.0),
             |ui| {
                 for (i, (_, label)) in NAV.iter().enumerate() {
                     let state = match (i.cmp(&current), self.page) {
@@ -237,27 +241,39 @@ impl ferrite_ui::App for Installer {
                         _ => StepState::Todo,
                     };
                     ui.step(label, state);
-                    ui.space(8.0);
+                    ui.space(space::XS);
                 }
             },
         );
         if self.config.dry_run {
-            ui.draw_text(
-                "DRY RUN: nothing is written",
-                side.x + 32.0,
-                full.h - 44.0,
-                t.small,
+            let r = Rect::new(side.x + pad, full.h - pad - 32.0, side.w - 2.0 * pad, 32.0);
+            ui.fill(r, radius::M, t.accent_subtle);
+            ui.text_in(
+                "Dry run: nothing is written",
+                Rect::new(r.x + space::M, r.y, r.w - space::XL, r.h),
+                text::SMALL,
                 FontWeight::Medium,
-                t.accent,
+                t.accent.mix(t.text, 0.3),
+                false,
             );
         }
 
-        // Content column
-        let left = side.right() + 72.0;
-        let width = (full.w - left - 72.0).clamp(320.0, 620.0);
-        let content = Rect::new(left, 72.0, width, full.h - 72.0 - 120.0);
-        let nav_y = full.h - 44.0 - 48.0;
-        let nav_right = left + width;
+        // Content column, and the footer with the page's buttons.
+        let left = side.right() + space::XXXL + 16.0;
+        let width = (full.w - left - space::XXXL - 16.0).clamp(320.0, size::CONTENT_MAX - 40.0);
+        let footer_h = 76.0;
+        let content = Rect::new(left, 64.0, width, full.h - 64.0 - footer_h - space::L);
+        ui.fill(
+            Rect::new(side.right(), full.h - footer_h, full.w - side.right(), 1.0),
+            0.0,
+            t.separator,
+        );
+        let nav = Rect::new(
+            left,
+            full.h - footer_h + (footer_h - size::CONTROL) / 2.0,
+            width,
+            size::CONTROL,
+        );
 
         // Enter = primary action on the page.
         let enter = ui.input.keys.contains(&Key::Enter);
@@ -265,35 +281,27 @@ impl ferrite_ui::App for Installer {
         match self.page {
             Page::Welcome => {
                 ui.scope(content, |ui| {
-                    ui.space(40.0);
-                    ui.title("Welcome to Ferrite");
-                    ui.space(14.0);
-                    ui.dim("This installs Ferrite on this computer. It takes a few minutes, and you can't use the disk you pick for anything else.");
-                    ui.space(28.0);
-                    ui.label(&format!("Version  {}", self.config.version));
-                    ui.space(6.0);
-                    ui.label(&format!("Architecture  {}", std::env::consts::ARCH));
+                    ui.page_header(
+                        "Welcome to Ferrite",
+                        "This puts Ferrite on this computer. It takes a few minutes, and the disk you pick is used for Ferrite alone.",
+                    );
+                    ui.group("about", |ui| {
+                        ui.info_row("Version", &self.config.version);
+                        ui.info_row("Architecture", std::env::consts::ARCH);
+                        ui.info_row("Base", "Fedora 45, with Ferrite's own desktop");
+                    });
                 });
-                if self.nav(
-                    ui,
-                    nav_right,
-                    nav_y,
-                    None,
-                    "Continue",
-                    ButtonKind::Primary,
-                    true,
-                ) || enter
-                {
+                if self.nav(ui, nav, None, "Continue", ButtonKind::Primary, true) || enter {
                     self.refresh_disks();
                     self.page = Page::Disk;
                 }
             }
             Page::Disk => {
                 ui.scope(content, |ui| {
-                    ui.heading("Where should Ferrite go?");
-                    ui.space(6.0);
-                    ui.dim("Ferrite uses the whole disk. Everything on it is erased.");
-                    ui.space(24.0);
+                    ui.page_header(
+                        "Where should Ferrite go?",
+                        "Ferrite uses the whole disk. Everything on it is erased.",
+                    );
                     match &self.disks {
                         Err(e) => ui.callout(&format!("Couldn't list disks: {e}"), t.danger),
                         Ok(d) if d.is_empty() => ui.callout(
@@ -304,24 +312,25 @@ impl ferrite_ui::App for Installer {
                             t.danger,
                         ),
                         Ok(d) => {
-                            for (i, disk) in d.iter().enumerate() {
-                                if ui.list_row(
-                                    &disk.path,
-                                    &disk.title(),
-                                    &disk.detail(),
-                                    self.selected == Some(i),
-                                ) {
-                                    self.selected = Some(i);
+                            ui.group("disks", |ui| {
+                                for (i, disk) in d.iter().enumerate() {
+                                    if ui.list_row(
+                                        &disk.path,
+                                        &disk.title(),
+                                        &disk.detail(),
+                                        self.selected == Some(i),
+                                    ) {
+                                        self.selected = Some(i);
+                                    }
                                 }
-                            }
+                            });
                         }
                     }
                 });
                 let ok = self.disk().is_some();
                 if self.nav(
                     ui,
-                    nav_right,
-                    nav_y,
+                    nav,
                     Some(Page::Welcome),
                     "Continue",
                     ButtonKind::Primary,
@@ -333,21 +342,55 @@ impl ferrite_ui::App for Installer {
             }
             Page::Account => {
                 let problem = ui.scope(content, |ui| {
-                    ui.heading("Create your account");
-                    ui.space(6.0);
-                    ui.dim("You'll use this to sign in. It can run admin tasks with sudo.");
-                    ui.space(22.0);
-                    if ui.text_field("Full name", &mut self.full_name, "Ada Lovelace", false)
-                        && !self.username_edited
-                    {
+                    ui.page_header(
+                        "Create your account",
+                        "You'll use it to sign in. It can run admin tasks with sudo.",
+                    );
+                    let half = (ui.area.w - space::L) / 2.0;
+                    let pair = |ui: &mut Ui, f: &mut dyn FnMut(&mut Ui, bool)| {
+                        let top = ui.cursor;
+                        let area = ui.area;
+                        let mut bottom = top;
+                        for (i, x) in [area.x, area.x + half + space::L].into_iter().enumerate() {
+                            ui.scope(Rect::new(x, top, half, 100.0), |ui| {
+                                f(ui, i == 1);
+                                bottom = bottom.max(ui.cursor);
+                            });
+                        }
+                        ui.cursor = bottom;
+                    };
+                    let mut name_changed = false;
+                    let mut user_changed = false;
+                    pair(ui, &mut |ui, second| {
+                        if second {
+                            user_changed =
+                                ui.text_field("Username", &mut self.username, "ada", false);
+                        } else {
+                            name_changed = ui.text_field(
+                                "Full name",
+                                &mut self.full_name,
+                                "Ada Lovelace",
+                                false,
+                            );
+                        }
+                    });
+                    if name_changed && !self.username_edited {
                         self.username = derive_username(&self.full_name);
                     }
-                    if ui.text_field("Username", &mut self.username, "ada", false) {
+                    if user_changed {
                         self.username_edited = true;
                     }
-                    ui.text_field("Password", &mut self.password, "", true);
-                    ui.text_field("Confirm password", &mut self.confirm, "", true);
-                    ui.text_field("Computer name", &mut self.hostname, "ferrite", false);
+                    pair(ui, &mut |ui, second| {
+                        if second {
+                            ui.text_field("Confirm password", &mut self.confirm, "", true);
+                        } else {
+                            ui.text_field("Password", &mut self.password, "", true);
+                        }
+                    });
+                    ui.scope(Rect::new(ui.area.x, ui.cursor, half, 100.0), |ui| {
+                        ui.text_field("Computer name", &mut self.hostname, "ferrite", false);
+                    });
+                    ui.space(18.0 + space::S + size::CONTROL + 2.0 + space::M);
                     let problem = account_problem(
                         &self.full_name,
                         &self.username,
@@ -357,15 +400,14 @@ impl ferrite_ui::App for Installer {
                     );
                     let typed = !self.full_name.is_empty() || !self.password.is_empty();
                     if let (Some(p), true) = (problem, typed) {
-                        ui.small(p, t.danger_hover);
+                        ui.callout(p, t.warning);
                     }
                     problem
                 });
                 let ok = problem.is_none();
                 if self.nav(
                     ui,
-                    nav_right,
-                    nav_y,
+                    nav,
                     Some(Page::Disk),
                     "Continue",
                     ButtonKind::Primary,
@@ -378,43 +420,25 @@ impl ferrite_ui::App for Installer {
             Page::Review => {
                 let disk = self.disk().cloned();
                 ui.scope(content, |ui| {
-                    ui.heading("Ready to install");
-                    ui.space(22.0);
-                    let rows = [
-                        (
+                    ui.page_header(
+                        "Ready to install",
+                        "Check that this is right; you can still go back.",
+                    );
+                    ui.group("review", |ui| {
+                        ui.info_row(
                             "Disk",
-                            disk.as_ref()
-                                .map(|d| {
-                                    format!(
-                                        "{} ({}, {})",
-                                        d.title(),
-                                        disks::human_size(d.size),
-                                        d.path
-                                    )
-                                })
+                            &disk
+                                .as_ref()
+                                .map(|d| format!("{} · {}", d.title(), disks::human_size(d.size)))
                                 .unwrap_or_default(),
-                        ),
-                        (
-                            "Account",
-                            format!("{} ({})", self.full_name.trim(), self.username),
-                        ),
-                        ("Computer name", self.hostname.clone()),
-                        ("System", format!("Ferrite {}", self.config.version)),
-                    ];
-                    for (k, v) in rows {
-                        let r = ui.allocate(40.0);
-                        ui.draw_text(k, r.x, r.y + 8.0, t.body, FontWeight::Regular, t.text_dim);
-                        ui.draw_text(
-                            &v,
-                            r.x + 170.0,
-                            r.y + 8.0,
-                            t.body,
-                            FontWeight::Medium,
-                            t.text,
                         );
-                        ui.fill(Rect::new(r.x, r.bottom() - 1.0, r.w, 1.0), 0.0, t.border);
-                    }
-                    ui.space(28.0);
+                        ui.info_row(
+                            "Account",
+                            &format!("{} ({})", self.full_name.trim(), self.username),
+                        );
+                        ui.info_row("Computer name", &self.hostname);
+                        ui.info_row("System", &format!("Ferrite {}", self.config.version));
+                    });
                     if let Some(d) = &disk {
                         ui.callout(
                             &format!(
@@ -428,8 +452,7 @@ impl ferrite_ui::App for Installer {
                 });
                 if self.nav(
                     ui,
-                    nav_right,
-                    nav_y,
+                    nav,
                     Some(Page::Account),
                     "Erase disk and install",
                     ButtonKind::Danger,
@@ -440,44 +463,50 @@ impl ferrite_ui::App for Installer {
             }
             Page::Installing => {
                 ui.scope(content, |ui| {
-                    ui.heading("Installing Ferrite");
-                    ui.space(6.0);
-                    ui.dim("This takes a few minutes. Don't turn off the computer.");
-                    ui.space(28.0);
-                    for (i, s) in install::STEPS.iter().enumerate() {
-                        let state = match i.cmp(&self.step) {
-                            std::cmp::Ordering::Less => StepState::Done,
-                            std::cmp::Ordering::Equal => StepState::Current,
-                            _ => StepState::Todo,
-                        };
-                        ui.step(s, state);
-                        ui.space(6.0);
-                    }
-                    ui.space(18.0);
-                    ui.progress(None);
+                    ui.page_header(
+                        "Installing Ferrite",
+                        "This takes a few minutes. Keep the computer on.",
+                    );
+                    ui.group("steps", |ui| {
+                        let inner = Rect::new(
+                            ui.area.x + space::L,
+                            ui.cursor + space::S,
+                            ui.area.w - 2.0 * space::L,
+                            400.0,
+                        );
+                        let end = ui.scope(inner, |ui| {
+                            for (i, s) in install::STEPS.iter().enumerate() {
+                                let state = match i.cmp(&self.step) {
+                                    std::cmp::Ordering::Less => StepState::Done,
+                                    std::cmp::Ordering::Equal => StepState::Current,
+                                    _ => StepState::Todo,
+                                };
+                                ui.step(s, state);
+                            }
+                            ui.space(space::M);
+                            ui.progress(None);
+                            ui.cursor
+                        });
+                        ui.cursor = end;
+                    });
                     if let Some(last) = self.log.last() {
-                        let line: String = last.chars().take(90).collect();
-                        ui.small(&line, t.text_dim);
+                        let line: String = last.chars().take(100).collect();
+                        ui.hint(&line);
                     }
                 });
             }
             Page::Done => {
                 ui.scope(content, |ui| {
-                    ui.space(40.0);
-                    ui.title("Ferrite is installed");
-                    ui.space(14.0);
-                    ui.dim("Remove the installation media, then restart. Sign in with the account you just created.");
+                    let r = ui.allocate(72.0);
+                    canvas::fill_circle(ui.pix, r.x + 28.0, r.y + 28.0, 28.0, t.accent_subtle);
+                    ui.glyph(Glyph::Check, Rect::new(r.x + 14.0, r.y + 14.0, 28.0, 28.0), t.accent);
+                    ui.space(space::S);
+                    ui.page_header(
+                        "Ferrite is installed",
+                        "Remove the installation media, then restart. Sign in with the account you just created.",
+                    );
                 });
-                if self.nav(
-                    ui,
-                    nav_right,
-                    nav_y,
-                    None,
-                    "Restart now",
-                    ButtonKind::Primary,
-                    true,
-                ) || enter
-                {
+                if self.nav(ui, nav, None, "Restart now", ButtonKind::Primary, true) || enter {
                     if self.config.dry_run {
                         self.exit = true;
                     } else {
@@ -490,16 +519,15 @@ impl ferrite_ui::App for Installer {
             Page::Failed => {
                 let err = self.error.clone().unwrap_or_default();
                 ui.scope(content, |ui| {
-                    ui.heading("Installation failed");
-                    ui.space(6.0);
-                    ui.dim("Nothing else on this computer was changed except the disk you picked.");
-                    ui.space(22.0);
+                    ui.page_header(
+                        "Installation failed",
+                        "Nothing on this computer was changed except the disk you picked.",
+                    );
                     ui.callout(&err, t.danger);
                 });
                 if self.nav(
                     ui,
-                    nav_right,
-                    nav_y,
+                    nav,
                     Some(Page::Review),
                     "Try again",
                     ButtonKind::Primary,
@@ -513,31 +541,29 @@ impl ferrite_ui::App for Installer {
 }
 
 impl Installer {
-    /// Bottom navigation: optional Back, and the primary action at the right.
-    #[allow(clippy::too_many_arguments)]
+    /// Footer buttons: optional Back, and the page's main action at the right.
     fn nav(
         &mut self,
         ui: &mut Ui,
-        right: f32,
-        y: f32,
+        r: Rect,
         back: Option<Page>,
         label: &str,
         kind: ButtonKind,
         enabled: bool,
     ) -> bool {
-        let w = ui.button_width(label);
-        let primary = ui.button_at(label, Rect::new(right - w, y, w, 48.0), kind, enabled);
-        if let Some(prev) = back
-            && ui.button_at(
-                "Back",
-                Rect::new(right - w - 12.0 - 120.0, y, 120.0, 48.0),
-                ButtonKind::Secondary,
-                true,
-            )
-        {
-            self.page = prev;
+        let mut items = Vec::new();
+        if back.is_some() {
+            items.push(("Back", ButtonKind::Secondary, true));
         }
-        primary
+        items.push((label, kind, enabled));
+        match ui.buttons_at(r, &items) {
+            Some(i) if back.is_some() && i == 0 => {
+                self.page = back.unwrap();
+                false
+            }
+            Some(_) => true,
+            None => false,
+        }
     }
 }
 

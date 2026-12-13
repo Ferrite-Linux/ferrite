@@ -49,16 +49,20 @@ impl Rect {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FontWeight {
+    Light,
     Regular,
     Medium,
+    Semibold,
     Bold,
 }
 
 impl FontWeight {
     fn cosmic(self) -> Weight {
         match self {
+            FontWeight::Light => Weight::LIGHT,
             FontWeight::Regular => Weight::NORMAL,
             FontWeight::Medium => Weight::MEDIUM,
+            FontWeight::Semibold => Weight::SEMIBOLD,
             FontWeight::Bold => Weight::BOLD,
         }
     }
@@ -77,6 +81,9 @@ pub struct TextEngine {
     fonts: FontSystem,
     glyphs: SwashCache,
     layouts: HashMap<LayoutKey, Buffer>,
+    /// Inter is installed (the desktop's UI font); otherwise the system sans.
+    inter: bool,
+    inter_display: bool,
 }
 
 impl Default for TextEngine {
@@ -87,10 +94,20 @@ impl Default for TextEngine {
 
 impl TextEngine {
     pub fn new() -> Self {
+        let fonts = FontSystem::new();
+        let has = |name: &str| {
+            fonts
+                .db()
+                .faces()
+                .any(|f| f.families.iter().any(|(n, _)| n == name))
+        };
+        let (inter, inter_display) = (has("Inter"), has("Inter Display"));
         Self {
-            fonts: FontSystem::new(),
+            fonts,
             glyphs: SwashCache::new(),
             layouts: HashMap::new(),
+            inter,
+            inter_display,
         }
     }
 
@@ -111,12 +128,19 @@ impl TextEngine {
             self.layouts.clear();
         }
         let fonts = &mut self.fonts;
+        // Inter Display is drawn for the larger sizes it was made for.
+        let family = if size >= 20.0 && self.inter_display {
+            Family::Name("Inter Display")
+        } else if self.inter {
+            Family::Name("Inter")
+        } else {
+            Family::SansSerif
+        };
         self.layouts.entry(key).or_insert_with(|| {
-            let mut buf = Buffer::new(fonts, Metrics::new(size, (size * 1.35).round()));
+            let line = if size >= 20.0 { 1.2 } else { 1.4 };
+            let mut buf = Buffer::new(fonts, Metrics::new(size, (size * line).round()));
             buf.set_size(max_width, None);
-            let attrs = Attrs::new()
-                .family(Family::SansSerif)
-                .weight(weight.cosmic());
+            let attrs = Attrs::new().family(family).weight(weight.cosmic());
             buf.set_text(text, &attrs, Shaping::Advanced, None);
             buf.shape_until_scroll(fonts, false);
             buf
@@ -202,6 +226,10 @@ impl TextEngine {
 
 /// A rounded-rectangle path.
 pub fn rounded_rect(r: Rect, radius: f32) -> Option<tiny_skia::Path> {
+    // Zero-area shapes (an empty progress bar, a collapsed row) draw nothing.
+    if !(r.w > 0.0 && r.h > 0.0) {
+        return None;
+    }
     let rad = radius.min(r.w / 2.0).min(r.h / 2.0).max(0.0);
     let (x, y, w, h) = (r.x, r.y, r.w, r.h);
     // Cubic approximation of a quarter circle.
@@ -246,6 +274,85 @@ pub fn fill_rect(pix: &mut PixmapMut, r: Rect, radius: f32, color: Color) {
     }
 }
 
+/// A rounded rectangle with its own radius per corner: top-left, top-right,
+/// bottom-right, bottom-left.
+pub fn fill_rect_corners(pix: &mut PixmapMut, r: Rect, radii: [f32; 4], color: Color) {
+    if !(r.w > 0.0 && r.h > 0.0) {
+        return;
+    }
+    let max = (r.w / 2.0).min(r.h / 2.0);
+    let [tl, tr, br, bl] = radii.map(|x| x.clamp(0.0, max));
+    let (x, y, w, h) = (r.x, r.y, r.w, r.h);
+    let k = 0.552_284_8;
+    let mut pb = PathBuilder::new();
+    pb.move_to(x + tl, y);
+    pb.line_to(x + w - tr, y);
+    pb.cubic_to(
+        x + w - tr + tr * k,
+        y,
+        x + w,
+        y + tr - tr * k,
+        x + w,
+        y + tr,
+    );
+    pb.line_to(x + w, y + h - br);
+    pb.cubic_to(
+        x + w,
+        y + h - br + br * k,
+        x + w - br + br * k,
+        y + h,
+        x + w - br,
+        y + h,
+    );
+    pb.line_to(x + bl, y + h);
+    pb.cubic_to(
+        x + bl - bl * k,
+        y + h,
+        x,
+        y + h - bl + bl * k,
+        x,
+        y + h - bl,
+    );
+    pb.line_to(x, y + tl);
+    pb.cubic_to(x, y + tl - tl * k, x + tl - tl * k, y, x + tl, y);
+    pb.close();
+    if let Some(path) = pb.finish() {
+        pix.fill_path(
+            &path,
+            &paint(color),
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
+    }
+}
+
+/// A soft drop shadow under the rounded rectangle `r` (drawn before it).
+/// Approximates a gaussian blur with stacked, growing translucent shapes.
+pub fn shadow(pix: &mut PixmapMut, r: Rect, radius: f32, s: crate::theme::Shadow) {
+    let steps = (s.blur / 1.5).clamp(3.0, 20.0) as usize;
+    let base = r;
+    let per = s.alpha / steps as f32;
+    for i in 0..steps {
+        // Outer layers spread further and stay faint: the sum falls off smoothly.
+        let f = (i as f32 + 0.5) / steps as f32;
+        let grow = s.blur * f * 0.5 - s.blur * 0.1;
+        let rr = Rect::new(
+            base.x - grow,
+            base.y - grow + s.y,
+            base.w + 2.0 * grow,
+            base.h + 2.0 * grow,
+        );
+        let a = (per * (1.0 - f).powf(0.6) * 2.0 * 255.0).clamp(0.0, 255.0) as u8;
+        fill_rect(
+            pix,
+            rr,
+            radius + grow.max(0.0),
+            Color::rgb(0, 0, 0).with_alpha(a),
+        );
+    }
+}
+
 pub fn stroke_rect(pix: &mut PixmapMut, r: Rect, radius: f32, width: f32, color: Color) {
     let half = width / 2.0;
     let inner = Rect::new(r.x + half, r.y + half, r.w - width, r.h - width);
@@ -268,6 +375,38 @@ pub fn fill_circle(pix: &mut PixmapMut, cx: f32, cy: f32, radius: f32, color: Co
             None,
         );
     }
+}
+
+pub fn stroke_circle(pix: &mut PixmapMut, cx: f32, cy: f32, radius: f32, width: f32, color: Color) {
+    if let Some(path) = PathBuilder::from_circle(cx, cy, radius) {
+        let stroke = Stroke {
+            width,
+            ..Stroke::default()
+        };
+        pix.stroke_path(&path, &paint(color), &stroke, Transform::identity(), None);
+    }
+}
+
+/// An arc of a circle from `from` to `to` degrees (0 = right, clockwise).
+#[allow(clippy::too_many_arguments)]
+pub fn stroke_arc(
+    pix: &mut PixmapMut,
+    cx: f32,
+    cy: f32,
+    radius: f32,
+    from: f32,
+    to: f32,
+    width: f32,
+    color: Color,
+) {
+    let n = (((to - from).abs() / 6.0).ceil() as usize).max(2);
+    let pts: Vec<(f32, f32)> = (0..=n)
+        .map(|i| {
+            let a = (from + (to - from) * i as f32 / n as f32).to_radians();
+            (cx + radius * a.cos(), cy + radius * a.sin())
+        })
+        .collect();
+    stroke_polyline(pix, &pts, width, color);
 }
 
 pub fn stroke_polyline(pix: &mut PixmapMut, points: &[(f32, f32)], width: f32, color: Color) {
