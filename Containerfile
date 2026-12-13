@@ -60,7 +60,7 @@ RUN dnf -y install --setopt=install_weak_deps=False \
 # give new directories mode 700 and hide their files from users.
 COPY system_files/ /tmp/system_files/
 RUN chmod -R u+rwX,go+rX-w /tmp/system_files \
- && cp -a --no-preserve=ownership /tmp/system_files/. / \
+ && tar -C /tmp/system_files -cf - . | tar -C / -xf - --no-overwrite-dir --no-same-owner \
  && rm -rf /tmp/system_files
 RUN sed -i "s/@FEDORA_VERSION@/${FEDORA_VERSION}/g" /usr/lib/os-release \
  && echo "ferrite" > /etc/hostname \
@@ -83,4 +83,5 @@ RUN . /usr/lib/os-release && test "$ID" = ferrite && test "$VERSION_ID" = "${FED
  && test -x /usr/bin/Xwayland \
  && fc-list | grep -q "Inter Display" \
  && test "$(stat -c %a /etc/alacritty /etc/xdg/fastfetch /usr/share/ferrite | sort -u)" = 755 \
+ && test -z "$(find / /usr /usr/lib /etc -maxdepth 0 ! -perm -o+rx)" \
  && bootc container lint

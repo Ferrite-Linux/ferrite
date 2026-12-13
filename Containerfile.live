@@ -22,7 +22,13 @@ RUN set -eux; \
     dracut --force --no-hostonly --reproducible --kver "$kver" "/usr/lib/modules/$kver/initramfs.img"; \
     lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q dmsquash-live-root
 
-COPY live_files/ /
+# Staged like system_files in the main Containerfile: never change the modes
+# of existing folders (/usr), and make new ones readable whatever the umask.
+COPY live_files/ /tmp/live_files/
+RUN chmod -R u+rwX,go+rX-w /tmp/live_files \
+ && tar -C /tmp/live_files -cf - . | tar -C / -xf - --no-overwrite-dir --no-same-owner \
+ && rm -rf /tmp/live_files \
+ && test -z "$(find / /usr /usr/lib /etc -maxdepth 0 ! -perm -o+rx)"
 
 RUN sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Ferrite 0.1.0 Live Installer"/' /usr/lib/os-release \
  && systemctl disable greetd.service \
