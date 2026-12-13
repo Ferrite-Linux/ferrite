@@ -234,6 +234,33 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.text.measure(text, size, weight, None)
     }
 
+    pub fn image(&mut self, img: &crate::icons::Image, r: Rect) {
+        canvas::draw_image(self.pix, img, r);
+    }
+
+    /// Stand-in icon: a coloured rounded square with the name's first letter.
+    pub fn letter_tile(&mut self, name: &str, r: Rect) {
+        const COLORS: [u32; 6] = [0xd9631e, 0x5f8fbf, 0x5fae6a, 0xb0679f, 0xc9a23e, 0x4fa3a0];
+        let c = Color::hex(COLORS[(id(name) % COLORS.len() as u64) as usize]);
+        self.fill(r, r.w * 0.22, c);
+        let letter: String = name
+            .chars()
+            .find(|c| c.is_alphanumeric())
+            .map(|c| c.to_uppercase().collect())
+            .unwrap_or_else(|| "?".into());
+        let size = r.h * 0.52;
+        let (tw, th) = self.measure(&letter, size, FontWeight::Bold);
+        let fg = self.theme.on_accent;
+        self.draw_text(
+            &letter,
+            r.x + (r.w - tw) / 2.0,
+            r.y + (r.h - th) / 2.0,
+            size,
+            FontWeight::Bold,
+            fg,
+        );
+    }
+
     pub fn logo(&mut self, cx: f32, cy: f32, size: f32) {
         let t = self.theme;
         canvas::draw_logo(self.pix, cx, cy, size, t.accent, t.bg);

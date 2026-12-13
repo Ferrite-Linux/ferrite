@@ -123,6 +123,9 @@ Ferrite's own Rust code on `ferrite-ui`; no GTK, no Qt:
   every installed `.desktop` app, Flatpaks included) and titlebars for windows
   (server-side decorations: drag to move, double-click or the button to maximize,
   minimize, close, drag the edges to resize).
+- **Icons**: apps show their own icon (from the hicolor icon theme or
+  `/usr/share/pixmaps`, SVG or PNG; `ferrite_ui::icons`) in the launcher, on panel
+  buttons and in titlebars; apps without one get a coloured letter tile.
 - **Terminal**: Alacritty (also Rust), themed in `/etc/alacritty/alacritty.toml`.
 
 | Shortcut | Does |

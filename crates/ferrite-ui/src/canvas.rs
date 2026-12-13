@@ -328,3 +328,28 @@ pub fn draw_logo(pix: &mut PixmapMut, cx: f32, cy: f32, size: f32, body: Color, 
         mark,
     );
 }
+
+/// Draw `img` scaled into `r`.
+pub fn draw_image(pix: &mut PixmapMut, img: &crate::icons::Image, r: Rect) {
+    let Some(src) = tiny_skia::PixmapRef::from_bytes(&img.data, img.width, img.height) else {
+        return;
+    };
+    let sx = r.w / img.width as f32;
+    let sy = r.h / img.height as f32;
+    let quality = if (sx - 1.0).abs() < 0.01 && (sy - 1.0).abs() < 0.01 {
+        tiny_skia::FilterQuality::Nearest
+    } else {
+        tiny_skia::FilterQuality::Bicubic
+    };
+    pix.draw_pixmap(
+        0,
+        0,
+        src,
+        &tiny_skia::PixmapPaint {
+            quality,
+            ..Default::default()
+        },
+        Transform::from_row(sx, 0.0, 0.0, sy, r.x, r.y),
+        None,
+    );
+}

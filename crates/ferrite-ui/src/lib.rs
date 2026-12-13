@@ -7,12 +7,14 @@
 //!   to a PNG with [`render_png`] (used for screenshots and tests).
 
 pub mod canvas;
+pub mod icons;
 pub mod theme;
 pub mod ui;
 #[cfg(feature = "wayland")]
 mod wayland;
 
 pub use canvas::{FontWeight, Rect, TextEngine};
+pub use icons::Image;
 pub use theme::{Color, Theme};
 pub use ui::{ButtonKind, Input, Key, StepState, Ui, UiMemory};
 
