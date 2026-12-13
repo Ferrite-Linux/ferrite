@@ -7,6 +7,7 @@
 //!   to a PNG with [`render_png`] (used for screenshots and tests).
 
 pub mod canvas;
+pub mod cursor;
 pub mod glyphs;
 pub mod icons;
 pub mod theme;
