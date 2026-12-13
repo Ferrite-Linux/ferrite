@@ -3,18 +3,22 @@
 #   podman build --platform linux/amd64 ...   /   --platform linux/arm64 ...
 ARG FEDORA_VERSION=45
 
-# ---------- Stage 1: build the Ferrite CLI ----------
-# (GUI crates are built in Containerfile.live, which needs extra -devel packages)
+# ---------- Stage 1: build Ferrite's Rust code ----------
 FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS rust-build
-RUN dnf -y install --setopt=install_weak_deps=False cargo rust gcc && dnf clean all
+RUN dnf -y install --setopt=install_weak_deps=False \
+        cargo rust gcc pkgconf-pkg-config \
+        libseat-devel libinput-devel systemd-devel libdrm-devel mesa-libgbm-devel \
+        mesa-libEGL-devel libxkbcommon-devel wayland-devel fontconfig-devel freetype-devel \
+    && dnf clean all
 WORKDIR /src
 COPY Cargo.toml Cargo.lock* ./
 COPY crates ./crates
 RUN --mount=type=cache,target=/root/.cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p ferrite-cli \
+    cargo build --release --locked \
  && mkdir -p /out/bin \
- && cp target/release/ferrite /out/bin/
+ && cd target/release \
+ && cp ferrite ferrite-comp ferrite-greeter ferrite-installer /out/bin/
 
 # ---------- Stage 2: the OS image ----------
 FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
@@ -38,17 +42,33 @@ RUN dnf -y install --setopt=install_weak_deps=False \
     && dnf clean all \
     && rm -rf /var/cache/libdnf5 /var/lib/dnf /var/log/dnf5.log /var/cache/ldconfig /run/dnf
 
+# The Ferrite desktop: compositor runtime (KMS, GBM/EGL incl. llvmpipe, input),
+# greetd for the login screen, fonts, and a Rust terminal (Alacritty). No GTK, no Qt.
+RUN dnf -y install --setopt=install_weak_deps=False \
+        libseat libinput libxkbcommon xkeyboard-config libwayland-server libwayland-client \
+        libdrm mesa-dri-drivers mesa-libgbm mesa-libEGL libglvnd-egl \
+        fontconfig google-noto-sans-vf-fonts google-noto-sans-mono-vf-fonts \
+        greetd alacritty dbus-tools xdg-utils \
+    && dnf clean all \
+    && rm -rf /var/cache/libdnf5 /var/lib/dnf /var/log/dnf5.log /var/cache/ldconfig /run/dnf
+
 # Branding overlay (os-release, issue, fastfetch config + logo, greeting)
 COPY system_files/ /
 RUN sed -i "s/@FEDORA_VERSION@/${FEDORA_VERSION}/g" /usr/lib/os-release \
  && echo "ferrite" > /etc/hostname \
  && chmod 0644 /etc/profile.d/ferrite-greeting.sh \
- && systemctl enable ferrite-firstboot.service
+ && systemctl enable ferrite-firstboot.service greetd.service \
+ && systemctl set-default graphical.target
 
-# Ferrite Rust binaries
+# Ferrite Rust binaries. `dnf` becomes ferrite's package front end on a booted
+# system (install/remove are layered with rpm-ostree, so they survive reboots
+# and updates); in container builds it is plain dnf5.
 COPY --from=rust-build /out/bin/ /usr/bin/
+RUN ln -sf ferrite /usr/bin/dnf
 
 # Sanity checks: fail the build if branding didn't apply
 RUN . /usr/lib/os-release && test "$ID" = ferrite && test "$VERSION_ID" = "${FEDORA_VERSION}" \
  && ferrite --version \
+ && dnf --version >/dev/null \
+ && ferrite-comp --help 2>&1 | grep -q usage \
  && bootc container lint

@@ -1,0 +1,41 @@
+# Ferrite's default terminal look. Your own ~/.config/alacritty/alacritty.toml wins.
+[window]
+padding = { x = 10, y = 8 }
+decorations = "Full"
+dynamic_title = true
+
+[font]
+normal = { family = "Noto Sans Mono" }
+size = 11.5
+
+[colors.primary]
+background = "#15110e"
+foreground = "#f3ebe6"
+
+[colors.cursor]
+cursor = "#d9631e"
+text = "#15110e"
+
+[colors.selection]
+background = "#3b2f27"
+text = "CellForeground"
+
+[colors.normal]
+black = "#211a16"
+red = "#e0533f"
+green = "#7fbf6a"
+yellow = "#e8b64c"
+blue = "#6c9bd2"
+magenta = "#c27bc9"
+cyan = "#5fb3b3"
+white = "#e6dbd3"
+
+[colors.bright]
+black = "#5c4b40"
+red = "#ff6f5a"
+green = "#9ad986"
+yellow = "#f5cd6e"
+blue = "#8db6e8"
+magenta = "#d99ae0"
+cyan = "#7ccbcb"
+white = "#fff8f2"

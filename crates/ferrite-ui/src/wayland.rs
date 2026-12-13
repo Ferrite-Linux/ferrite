@@ -81,7 +81,13 @@ pub fn run(app: Box<dyn App>, options: WindowOptions) -> Result<(), Box<dyn std:
     let shm = Shm::bind(&globals, &qh)?;
 
     let surface = compositor.create_surface(&qh);
-    let window = xdg_shell.create_window(surface, WindowDecorations::None, &qh);
+    // Ask for server-side decorations: ferrite-comp draws the titlebar.
+    let decorations = if options.fullscreen {
+        WindowDecorations::None
+    } else {
+        WindowDecorations::RequestServer
+    };
+    let window = xdg_shell.create_window(surface, decorations, &qh);
     window.set_title(options.title.clone());
     window.set_app_id(options.app_id.clone());
     window.set_min_size(Some((480, 360)));

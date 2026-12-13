@@ -60,6 +60,27 @@ pub fn draw_frame(
     app.frame(&mut ui);
 }
 
+/// Draw with `f` into an RGBA (premultiplied) pixel buffer cleared to `clear`
+/// (which may be transparent). Used by ferrite-comp for its panel, menus and
+/// titlebars.
+#[allow(clippy::too_many_arguments)]
+pub fn paint(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    text: &mut TextEngine,
+    input: &Input,
+    mem: &mut UiMemory,
+    theme: &Theme,
+    clear: Color,
+    f: impl FnOnce(&mut Ui),
+) {
+    let mut pix = tiny_skia::PixmapMut::from_bytes(pixels, width, height).expect("pixmap size");
+    pix.fill(clear.skia());
+    let mut ui = Ui::new(&mut pix, text, input, mem, theme);
+    f(&mut ui);
+}
+
 /// Render `app` offscreen and write a PNG. Useful for screenshots and tests.
 pub fn render_png(
     app: &mut dyn App,

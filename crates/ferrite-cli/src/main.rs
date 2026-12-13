@@ -2,6 +2,7 @@
 
 mod firstboot;
 mod os_release;
+mod pkg;
 
 use std::process::{Command, ExitCode};
 
@@ -28,22 +29,48 @@ enum Cmd {
     },
     /// Go back to the previous image on next boot
     Rollback,
+    /// Install packages (layered on the image, kept across updates). `dnf install` does this too.
+    Install {
+        #[arg(required = true)]
+        packages: Vec<String>,
+    },
+    /// Remove packages you installed (or hide ones that came with Ferrite)
+    Remove {
+        #[arg(required = true)]
+        packages: Vec<String>,
+    },
+    /// List packages installed on top of Ferrite
+    Packages,
+    /// Remove every package change: back to the plain Ferrite image
+    Reset,
     /// Create the account the installer staged (run once by ferrite-firstboot.service)
     #[command(hide = true)]
     Firstboot,
 }
 
 fn main() -> ExitCode {
+    // Multicall: /usr/local/bin/dnf -> ferrite
+    let mut argv = std::env::args();
+    let argv0 = argv.next().unwrap_or_default();
+    if std::path::Path::new(&argv0)
+        .file_name()
+        .is_some_and(|n| n == "dnf")
+    {
+        return pkg::dnf_shim(argv.collect());
+    }
     match Cli::parse().command {
         Cmd::Info => info(),
         Cmd::Status => bootc(&["status"]),
-        Cmd::Update { apply } => {
-            let mut args = vec!["upgrade"];
-            if apply {
-                args.push("--apply");
-            }
-            bootc(&args)
+        Cmd::Update { apply } => pkg::update(apply),
+        Cmd::Install { packages } => pkg::install(
+            &packages.iter().map(String::as_str).collect::<Vec<_>>(),
+            false,
+        ),
+        Cmd::Remove { packages } => {
+            pkg::remove(&packages.iter().map(String::as_str).collect::<Vec<_>>())
         }
+        Cmd::Packages => pkg::list(),
+        Cmd::Reset => pkg::reset(),
         Cmd::Rollback => bootc(&["rollback"]),
         Cmd::Firstboot => match firstboot::run() {
             Ok(()) => ExitCode::SUCCESS,
@@ -95,7 +122,7 @@ fn bootc(args: &[&str]) -> ExitCode {
 }
 
 /// The owner of /proc/self is our effective uid.
-fn is_root() -> bool {
+pub fn is_root() -> bool {
     use std::os::unix::fs::MetadataExt;
     std::fs::metadata("/proc/self").is_ok_and(|m| m.uid() == 0)
 }

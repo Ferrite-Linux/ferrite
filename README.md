@@ -18,8 +18,8 @@ from `quay.io/fedora/fedora-bootc`. That means:
   into a qcow2 or raw disk; `iso/build-live-iso.sh` makes the installer ISO.
 
 ```
-Containerfile              the OS: Fedora bootc base + packages + branding + Rust binaries
-Containerfile.live         live installer: Ferrite + ferrite-comp + ferrite-installer on tty1
+Containerfile              the OS: Fedora bootc base + desktop + branding + Rust binaries
+Containerfile.live         live installer: the Ferrite image booting into ferrite-installer
 live_files/                files copied onto / in the live installer only
 iso/build-live-iso.sh      assembles the bootable live ISO (squashfs + payload + UEFI boot)
 system_files/              files copied as-is onto /
@@ -29,7 +29,9 @@ system_files/              files copied as-is onto /
   etc/profile.d/             fastfetch greeting on login
   etc/issue                  tty login banner
 crates/                    Ferrite's Rust code (one Cargo workspace)
-  ferrite-cli/               `ferrite` command: info / status / update / rollback / firstboot
+  ferrite-cli/               `ferrite` command (also `dnf` on a booted system): info, status,
+                             update, rollback, install/remove/packages/reset, firstboot
+  ferrite-greeter/           login screen
   ferrite-ui/                Ferrite's own GUI toolkit
   ferrite-comp/              Wayland compositor (Smithay)
   ferrite-installer/         graphical installer
@@ -73,6 +75,12 @@ Tested on Apple Silicon, in a Fedora 44 Lima VM with rootful podman:
   minutes. The installed disk boots to `running`, and the account, password, hostname
   and sudo from the installer all work.
 - BIOS (legacy) boot of the ISO isn't set up: UEFI only, on both architectures.
+- Desktop (`just qcow2 arm64`, QEMU virtio-gpu): boots to the login screen; signing in
+  starts the desktop. Tested: Super+Enter terminal, launcher (search, keyboard and
+  mouse), titlebar drag / double-click maximize / minimize / close, Super+Up, task
+  buttons, power menu, log out and back in.
+- `sudo dnf install w3m` on the installed system: layered and usable right away,
+  still there after a reboot.
 
 ## Installer ISO
 
@@ -101,6 +109,59 @@ The Ferrite image skips `systemd-remount-fs` on bootc boots (see
 `system_files/usr/lib/systemd/system/systemd-remount-fs.service.d/`); this is harmless and
 kept for systems installed with the earlier Anaconda-based ISO.
 
+## Desktop
+
+Installed Ferrite boots to a login screen and the Ferrite desktop. All of it is
+Ferrite's own Rust code on `ferrite-ui`; no GTK, no Qt:
+
+- **Login screen**: `ferrite-greeter`, a [greetd](https://sr.ht/~kennylevinsen/greetd/)
+  greeter running in a kiosk `ferrite-comp`. Lists the accounts on the machine,
+  plus Restart and Shut down.
+- **Desktop**: `ferrite-comp --desktop`. The compositor draws the shell itself:
+  wallpaper, a bottom panel (launcher button, one button per window, clock, power
+  menu with Log out / Restart / Shut down), an app launcher with search (it lists
+  every installed `.desktop` app, Flatpaks included) and titlebars for windows
+  (server-side decorations: drag to move, double-click or the button to maximize,
+  minimize, close, drag the edges to resize).
+- **Terminal**: Alacritty (also Rust), themed in `/etc/alacritty/alacritty.toml`.
+
+| Shortcut | Does |
+|---|---|
+| Super | Open/close the launcher (type to search, Enter to start) |
+| Super+Enter | Terminal |
+| Super+Q, Alt+F4 | Close the window |
+| Super+Up / Super+Down | Maximize / minimize |
+| Alt+Tab | Next window |
+| Super+drag | Move a window from anywhere |
+| Ctrl+Alt+Backspace | Log out |
+
+Logs: `journalctl -t ferrite-desktop` (your session) and `-t ferrite-greeter`.
+
+Not there yet: multiple monitors, keyboard layout setting, a settings app,
+notifications, screen lock, X11 apps (no XWayland).
+
+## Installing software
+
+Ferrite's system (`/usr`) is a read-only image, so a plain `dnf install` can't
+write to it. On Ferrite, `dnf` is a link to `ferrite`, which turns
+`dnf install` / `dnf remove` into layered packages (rpm-ostree): they are added
+on top of the image, kept across reboots and system updates, and applied to the
+running system right away when possible (otherwise after a restart).
+
+```sh
+sudo dnf install w3m        # same as: ferrite install w3m
+ferrite packages            # what you added
+sudo dnf remove w3m
+ferrite reset               # drop every change: back to the plain image
+ferrite update              # system update; layered packages are re-applied
+dnf search / info / ...     # passed straight to dnf5
+dnf install --transient X   # dnf5's own temporary overlay, gone after reboot
+```
+
+Desktop apps that ship as Flatpaks also work (`flatpak` isn't installed by default:
+`sudo dnf install flatpak`). For a change everyone should get, add the package to
+the `Containerfile` instead.
+
 ## GUI: compositor, toolkit, installer
 
 All Rust, no GTK, no Qt, no Anaconda:
@@ -108,7 +169,8 @@ All Rust, no GTK, no Qt, no Anaconda:
 | Crate | What it is |
 |---|---|
 | `crates/ferrite-ui` | Ferrite's own widget toolkit. Immediate-mode widgets drawn with tiny-skia, text with cosmic-text, shown through Wayland shm (smithay-client-toolkit). `render_png` draws any app to a PNG without a display. |
-| `crates/ferrite-comp` | Wayland compositor on Smithay. DRM/KMS + GBM/EGL (GLES, works on llvmpipe too), libinput, libseat. xdg-shell, wlr-layer-shell, fullscreen, own cursor. `ferrite-comp -- CMD` runs CMD as the session. Ctrl+Alt+Backspace quits, Ctrl+Alt+F<n> switches VT. |
+| `crates/ferrite-comp` | Wayland compositor on Smithay. DRM/KMS + GBM/EGL (GLES, works on llvmpipe too), libinput, libseat. xdg-shell, xdg-decoration, wlr-layer-shell, fullscreen, own cursor. `--desktop` adds the shell and window management (see Desktop); `ferrite-comp -- CMD` is kiosk mode for one fullscreen app. Ctrl+Alt+F<n> switches VT. |
+| `crates/ferrite-greeter` | The login screen (greetd IPC). |
 | `crates/ferrite-installer` | Graphical installer: Welcome, Disk, Account, Review, Install. Writes the image with `bootc install to-disk`, then stages the account in `/etc/ferrite/firstboot.json` (SHA-512 crypt hash); `ferrite-firstboot.service` runs `ferrite firstboot` to create the user on first boot. |
 
 ```sh
@@ -142,12 +204,12 @@ and other tools rely on it). Ferrite's own version is `FERRITE_VERSION` and `PRE
 ## Roadmap
 
 - [x] 0.1: Fedora CLI base, Ferrite branding, fastfetch logo, `ferrite` CLI, x86_64 + aarch64
-- [ ] Ferrite package/update tool in Rust (wrapping bootc + dnf for layered packages)
+- [x] Ferrite package/update tool in Rust (`ferrite install/remove/update`, `dnf` shim)
 - [ ] Image signing (cosign / sigstore) and `bootc` signature enforcement
 - [ ] Plymouth boot splash + GRUB theme
 - [x] Wayland compositor on [smithay](https://github.com/Smithay/smithay) (`ferrite-comp`; single output for now)
 - [x] Own GUI toolkit (`ferrite-ui`) and graphical installer (`ferrite-installer`)
 - [x] Live installer ISO that boots straight into `ferrite-comp` + `ferrite-installer`
-- [ ] Compositor: hotplug + multi-monitor, keyboard layouts, window moving/tiling
-- [ ] Ferrite DE: panel, launcher, settings, notifications (all on `ferrite-ui`)
-- [ ] `ferrite-desktop` image variant built `FROM` the CLI image
+- [x] Ferrite DE: login screen, panel, launcher, titlebars, move/resize/maximize/minimize
+- [ ] Compositor: hotplug + multi-monitor, keyboard layouts, tiling, XWayland
+- [ ] Settings app, notifications, screen lock, file manager (all on `ferrite-ui`)

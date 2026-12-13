@@ -1,0 +1,7 @@
+# Ferrite: the login screen is ferrite-greeter on the ferrite-comp compositor.
+[terminal]
+vt = 1
+
+[default_session]
+command = "systemd-cat -t ferrite-greeter ferrite-comp -- ferrite-greeter"
+user = "greetd"
