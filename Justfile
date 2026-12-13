@@ -26,6 +26,7 @@ smoke target=arch:
         sh -c 'fastfetch; cat /usr/lib/os-release; ferrite info'
 
 # Installer ISO -> output/bootiso/install.iso
+# KNOWN BROKEN for Fedora 45 with bootc-image-builder:latest (see README)
 iso target=arch: (build target)
     just _bib anaconda-iso {{target}} config/iso.toml
 
@@ -47,11 +48,20 @@ _bib type target config:
         {{bib}} --type {{type}} --target-arch {{ if target == "arm64" { "aarch64" } else { "x86_64" } }} \
         --rootfs btrfs {{image}}:{{target}}
 
-# Boot the qcow2 in QEMU (Linux host, native arch)
+# Boot the qcow2 in QEMU (native arch). Serial console in this terminal; quit: Ctrl-a x
+# Opened with snapshot=on, so nothing you do in the VM is written to the disk.
 vm:
-    qemu-system-{{ if arch == "arm64" { "aarch64 -M virt -bios /usr/share/edk2/aarch64/QEMU_EFI.fd" } else { "x86_64 -bios /usr/share/edk2/ovmf/OVMF_CODE.fd" } }} \
-        -enable-kvm -cpu host -m 4096 -smp 4 -nographic \
-        -drive file=output/qcow2/disk.qcow2,if=virtio \
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ "$(uname)" = Darwin ]; then
+        accel=hvf; fw=$(brew --prefix)/share/qemu/edk2-{{ if arch == "arm64" { "aarch64" } else { "x86_64" } }}-code.fd
+    else
+        accel=kvm; fw={{ if arch == "arm64" { "/usr/share/edk2/aarch64/QEMU_EFI.fd" } else { "/usr/share/edk2/ovmf/OVMF_CODE.fd" } }}
+    fi
+    qemu-system-{{ if arch == "arm64" { "aarch64 -M virt" } else { "x86_64 -M q35" } }} \
+        -accel $accel -cpu host -m 4096 -smp 4 -nographic \
+        -drive if=pflash,format=raw,readonly=on,file=$fw \
+        -drive file=output/qcow2/disk.qcow2,if=virtio,format=qcow2,snapshot=on \
         -nic user,model=virtio-net-pci,hostfwd=tcp::2222-:22
 
 # Rust workspace

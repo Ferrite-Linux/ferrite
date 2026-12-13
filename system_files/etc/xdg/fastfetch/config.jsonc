@@ -25,7 +25,7 @@
     { "type": "shell",    "key": "shell " },
     { "type": "cpu",      "key": "cpu   " },
     { "type": "memory",   "key": "memory" },
-    { "type": "disk",     "key": "disk  ", "folders": "/" },
+    { "type": "disk",     "key": "disk  ", "folders": "/sysroot" },
     { "type": "localip",  "key": "ip    " },
     "break",
     "colors"

@@ -48,7 +48,7 @@ just raw arm64        # raw disk for ARM  -> output/image/disk.raw
 
 CI (`.github/workflows/build.yml`) builds amd64 on `ubuntu-24.04` and arm64 on
 `ubuntu-24.04-arm`, pushes `ghcr.io/<owner>/ferrite:latest` as a multi-arch image,
-and builds ISOs for tags or a manual run with "Also build installer ISOs".
+and has an ISO job, currently switched off (see Status).
 
 After installing from an ISO, point the system at the registry so updates arrive:
 
@@ -56,12 +56,28 @@ After installing from an ISO, point the system at the registry so updates arrive
 sudo bootc switch ghcr.io/<owner>/ferrite:latest
 ```
 
+## Status (2026-12-13)
+
+Tested on Apple Silicon, in a Fedora 44 Lima VM with rootful podman:
+
+- `just build arm64`: image builds, `bootc container lint` passes with no warnings.
+- `just qcow2 arm64` + `just vm`: boots in about 6 s to the Ferrite login banner. Login shows
+  the fastfetch greeting, `systemctl is-system-running` says `running`, `ferrite status` works.
+- `just iso`: **broken upstream**. The current `bootc-image-builder:latest` can't build a
+  Fedora 45 installer ISO, even for stock `quay.io/fedora/fedora-bootc:45`: it installs
+  Fedora 45 packages with its own CentOS 9 `rpm`, which fails. Until that's fixed, use the
+  qcow2 or `just raw` disk image, or build an installer container for the `bootc-installer`
+  type (it needs shim/GRUB and an installer inside the image).
+- x86_64: not built locally yet (CI builds it on a native runner).
+
 ## Rename / rebrand checklist
 
 The name appears in: `system_files/usr/lib/os-release`, `system_files/etc/issue`,
 `system_files/usr/share/ferrite/logo.txt`, the `Containerfile` labels and the `ferrite`
 crate. The `*_URL` lines in os-release point to `github.com/ferrite-os/ferrite`; change
 them to your repository.
+
+os-release must not contain `#` comment lines: bootc-image-builder refuses to parse them.
 
 `VERSION_ID` deliberately stays equal to the Fedora release (dnf, bootc-image-builder
 and other tools rely on it). Ferrite's own version is `FERRITE_VERSION` and `PRETTY_NAME`.

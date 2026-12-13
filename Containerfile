@@ -34,7 +34,8 @@ RUN dnf -y install --setopt=install_weak_deps=False \
         git-core \
         curl \
         NetworkManager-tui \
-    && dnf clean all
+    && dnf clean all \
+    && rm -rf /var/cache/libdnf5 /var/lib/dnf /var/log/dnf5.log /var/cache/ldconfig /run/dnf
 
 # Branding overlay (os-release, issue, fastfetch config + logo, greeting)
 COPY system_files/ /

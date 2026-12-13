@@ -63,9 +63,17 @@ fn info() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Run `bootc` (needs root), passing its exit status through.
+/// Run `bootc` (needs root, so goes through sudo when we aren't root),
+/// passing its exit status through.
 fn bootc(args: &[&str]) -> ExitCode {
-    match Command::new("bootc").args(args).status() {
+    let mut cmd = if is_root() {
+        Command::new("bootc")
+    } else {
+        let mut c = Command::new("sudo");
+        c.arg("bootc");
+        c
+    };
+    match cmd.args(args).status() {
         Ok(s) if s.success() => ExitCode::SUCCESS,
         Ok(s) => ExitCode::from(s.code().unwrap_or(1) as u8),
         Err(e) => {
@@ -73,4 +81,10 @@ fn bootc(args: &[&str]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The owner of /proc/self is our effective uid.
+fn is_root() -> bool {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata("/proc/self").is_ok_and(|m| m.uid() == 0)
 }
