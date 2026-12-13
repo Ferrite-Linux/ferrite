@@ -1,0 +1,65 @@
+# Ferrite build recipes. Needs podman (rootful for disk/ISO builds) and `just`.
+# On macOS: podman machine init --rootful && podman machine start
+
+image   := env("FERRITE_IMAGE", "localhost/ferrite")
+fedora  := env("FEDORA_VERSION", "45")
+bib     := "quay.io/centos-bootc/bootc-image-builder:latest"
+
+# amd64 or arm64 (default: this machine)
+arch    := if arch() == "aarch64" { "arm64" } else { "amd64" }
+
+default:
+    @just --list
+
+# Build the OS container image for one arch: just build arm64
+build target=arch:
+    sudo podman build --platform linux/{{target}} \
+        --build-arg FEDORA_VERSION={{fedora}} \
+        -t {{image}}:{{target}} .
+
+# Build both arches (non-native one runs under qemu-user emulation: slow)
+build-all: (build "amd64") (build "arm64")
+
+# Quick look inside the image: fastfetch, os-release, ferrite info
+smoke target=arch:
+    sudo podman run --rm --platform linux/{{target}} {{image}}:{{target}} \
+        sh -c 'fastfetch; cat /usr/lib/os-release; ferrite info'
+
+# Installer ISO -> output/bootiso/install.iso
+iso target=arch: (build target)
+    just _bib anaconda-iso {{target}} config/iso.toml
+
+# VM disk -> output/qcow2/disk.qcow2
+qcow2 target=arch: (build target)
+    just _bib qcow2 {{target}} config/disk.toml
+
+# Raw disk image (e.g. for ARM boards / dd to USB) -> output/image/disk.raw
+raw target=arch: (build target)
+    just _bib raw {{target}} config/disk.toml
+
+_bib type target config:
+    mkdir -p output
+    sudo podman run --rm -it --privileged --pull=newer \
+        --security-opt label=type:unconfined_t \
+        -v ./{{config}}:/config.toml:ro \
+        -v ./output:/output \
+        -v /var/lib/containers/storage:/var/lib/containers/storage \
+        {{bib}} --type {{type}} --target-arch {{ if target == "arm64" { "aarch64" } else { "x86_64" } }} \
+        --rootfs btrfs {{image}}:{{target}}
+
+# Boot the qcow2 in QEMU (Linux host, native arch)
+vm:
+    qemu-system-{{ if arch == "arm64" { "aarch64 -M virt -bios /usr/share/edk2/aarch64/QEMU_EFI.fd" } else { "x86_64 -bios /usr/share/edk2/ovmf/OVMF_CODE.fd" } }} \
+        -enable-kvm -cpu host -m 4096 -smp 4 -nographic \
+        -drive file=output/qcow2/disk.qcow2,if=virtio \
+        -nic user,model=virtio-net-pci,hostfwd=tcp::2222-:22
+
+# Rust workspace
+test:
+    cargo test --workspace
+lint:
+    cargo fmt --check && cargo clippy --workspace -- -D warnings
+
+clean:
+    cargo clean
+    sudo rm -rf output

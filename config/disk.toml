@@ -1,0 +1,11 @@
+# bootc-image-builder config for VM disk images (qcow2 / raw).
+# Local testing only: change the password, and add your SSH key.
+[[customizations.user]]
+name = "ferrite"
+password = "ferrite"
+groups = ["wheel"]
+# key = "ssh-ed25519 AAAA... you@host"
+
+[[customizations.filesystem]]
+mountpoint = "/"
+minsize = "20 GiB"

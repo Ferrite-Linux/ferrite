@@ -1,0 +1,21 @@
+NAME="Ferrite"
+VERSION="0.1.0 (Fedora @FEDORA_VERSION@ base)"
+ID=ferrite
+ID_LIKE=fedora
+# VERSION_ID tracks the Fedora base on purpose: dnf, bootc-image-builder and
+# other tooling key off it. Ferrite's own version lives in FERRITE_VERSION.
+VERSION_ID=@FEDORA_VERSION@
+VERSION_CODENAME=""
+PLATFORM_ID="platform:f@FEDORA_VERSION@"
+PRETTY_NAME="Ferrite 0.1.0"
+ANSI_COLOR="38;5;166"
+LOGO=ferrite-logo
+CPE_NAME="cpe:/o:ferrite:ferrite:@FEDORA_VERSION@"
+DEFAULT_HOSTNAME="ferrite"
+HOME_URL="https://github.com/ferrite-os/ferrite"
+DOCUMENTATION_URL="https://github.com/ferrite-os/ferrite"
+SUPPORT_URL="https://github.com/ferrite-os/ferrite/issues"
+BUG_REPORT_URL="https://github.com/ferrite-os/ferrite/issues"
+VARIANT="CLI"
+VARIANT_ID=cli
+FERRITE_VERSION=0.1.0

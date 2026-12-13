@@ -1,0 +1,13 @@
+[package]
+name = "ferrite-cli"
+description = "The `ferrite` command: system info and updates for Ferrite OS"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ferrite"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true

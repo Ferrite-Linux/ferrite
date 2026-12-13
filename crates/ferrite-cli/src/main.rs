@@ -1,0 +1,76 @@
+//! `ferrite` - the first piece of Ferrite's Rust userland.
+
+mod os_release;
+
+use std::process::{Command, ExitCode};
+
+use clap::{Parser, Subcommand};
+
+#[derive(Parser)]
+#[command(name = "ferrite", version, about = "Manage your Ferrite system")]
+struct Cli {
+    #[command(subcommand)]
+    command: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Show Ferrite and Fedora base version information
+    Info,
+    /// Show the booted, staged and rollback images
+    Status,
+    /// Download and stage the latest Ferrite image (applies on reboot)
+    Update {
+        /// Reboot right away if an update was staged
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Go back to the previous image on next boot
+    Rollback,
+}
+
+fn main() -> ExitCode {
+    match Cli::parse().command {
+        Cmd::Info => info(),
+        Cmd::Status => bootc(&["status"]),
+        Cmd::Update { apply } => {
+            let mut args = vec!["upgrade"];
+            if apply {
+                args.push("--apply");
+            }
+            bootc(&args)
+        }
+        Cmd::Rollback => bootc(&["rollback"]),
+    }
+}
+
+fn info() -> ExitCode {
+    let path = "/usr/lib/os-release";
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("ferrite: cannot read {path}: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let rel = os_release::parse(&text);
+    let get = |k: &str| rel.get(k).map(String::as_str).unwrap_or("unknown");
+    println!("{}", get("PRETTY_NAME"));
+    println!("  ferrite version : {}", get("FERRITE_VERSION"));
+    println!("  fedora base     : {}", get("VERSION_ID"));
+    println!("  variant         : {}", get("VARIANT"));
+    println!("  arch            : {}", std::env::consts::ARCH);
+    ExitCode::SUCCESS
+}
+
+/// Run `bootc` (needs root), passing its exit status through.
+fn bootc(args: &[&str]) -> ExitCode {
+    match Command::new("bootc").args(args).status() {
+        Ok(s) if s.success() => ExitCode::SUCCESS,
+        Ok(s) => ExitCode::from(s.code().unwrap_or(1) as u8),
+        Err(e) => {
+            eprintln!("ferrite: failed to run bootc: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

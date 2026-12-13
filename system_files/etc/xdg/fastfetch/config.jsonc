@@ -1,0 +1,33 @@
+// Ferrite system-wide fastfetch config.
+// Users can override it with ~/.config/fastfetch/config.jsonc
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+  "logo": {
+    "type": "file",
+    "source": "/usr/share/ferrite/logo.txt",
+    "color": {
+      "1": "38;5;130",
+      "2": "38;5;208"
+    },
+    "padding": { "top": 1, "left": 1, "right": 3 }
+  },
+  "display": {
+    "separator": "  ",
+    "color": { "keys": "38;5;208", "title": "38;5;166" }
+  },
+  "modules": [
+    "title",
+    "separator",
+    { "type": "os",       "key": "os    " },
+    { "type": "kernel",   "key": "kernel" },
+    { "type": "uptime",   "key": "uptime" },
+    { "type": "packages", "key": "pkgs  " },
+    { "type": "shell",    "key": "shell " },
+    { "type": "cpu",      "key": "cpu   " },
+    { "type": "memory",   "key": "memory" },
+    { "type": "disk",     "key": "disk  ", "folders": "/" },
+    { "type": "localip",  "key": "ip    " },
+    "break",
+    "colors"
+  ]
+}

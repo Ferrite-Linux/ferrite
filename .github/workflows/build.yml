@@ -1,0 +1,88 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * *"   # nightly rebuild picks up Fedora updates
+  workflow_dispatch:
+    inputs:
+      iso:
+        description: Also build installer ISOs
+        type: boolean
+        default: false
+
+env:
+  FEDORA_VERSION: "45"
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: "rustfmt, clippy" }
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace -- -D warnings
+      - run: cargo test --workspace
+
+  image:
+    needs: rust
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, bib_arch: x86_64,  runner: ubuntu-24.04 }
+          - { arch: arm64, bib_arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    permissions: { contents: read, packages: write }
+    steps:
+      - name: Image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ferrite" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: |
+          sudo podman build --platform linux/${{ matrix.arch }} \
+            --build-arg FEDORA_VERSION=$FEDORA_VERSION \
+            -t $IMAGE:${{ github.sha }}-${{ matrix.arch }} .
+      - name: Smoke test
+        run: sudo podman run --rm $IMAGE:${{ github.sha }}-${{ matrix.arch }} sh -c 'ferrite info && fastfetch --pipe'
+      - name: Push
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u ${{ github.actor }} --password-stdin
+          sudo podman push $IMAGE:${{ github.sha }}-${{ matrix.arch }}
+      - name: Build ISO
+        if: github.event_name == 'workflow_dispatch' && inputs.iso || startsWith(github.ref, 'refs/tags/')
+        run: |
+          mkdir -p output
+          sudo podman run --rm --privileged \
+            --security-opt label=type:unconfined_t \
+            -v ./config/iso.toml:/config.toml:ro -v ./output:/output \
+            -v /var/lib/containers/storage:/var/lib/containers/storage \
+            quay.io/centos-bootc/bootc-image-builder:latest \
+            --type anaconda-iso --target-arch ${{ matrix.bib_arch }} --rootfs btrfs \
+            $IMAGE:${{ github.sha }}-${{ matrix.arch }}
+          sudo mv output/bootiso/install.iso ferrite-${{ matrix.bib_arch }}.iso
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.iso || startsWith(github.ref, 'refs/tags/')
+        with:
+          name: ferrite-${{ matrix.bib_arch }}-iso
+          path: ferrite-${{ matrix.bib_arch }}.iso
+
+  manifest:
+    needs: image
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions: { packages: write }
+    steps:
+      - name: Image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ferrite" >> "$GITHUB_ENV"
+      - name: Publish multi-arch :latest
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u ${{ github.actor }} --password-stdin
+          podman manifest create ferrite
+          for a in amd64 arm64; do podman manifest add ferrite docker://$IMAGE:${{ github.sha }}-$a; done
+          podman manifest push --all ferrite docker://$IMAGE:latest
+          podman manifest push --all ferrite docker://$IMAGE:${{ github.sha }}
