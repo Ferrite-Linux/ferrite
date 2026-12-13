@@ -1,0 +1,15 @@
+[package]
+name = "ferrite-ui"
+description = "Ferrite's own GUI toolkit: software rendering (tiny-skia), text (cosmic-text), Wayland windows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["wayland"]
+wayland = ["dep:smithay-client-toolkit"]
+
+[dependencies]
+tiny-skia = "0.12"
+cosmic-text = "0.19"
+smithay-client-toolkit = { version = "0.21", optional = true }

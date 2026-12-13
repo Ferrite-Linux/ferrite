@@ -1,5 +1,6 @@
 //! `ferrite` - the first piece of Ferrite's Rust userland.
 
+mod firstboot;
 mod os_release;
 
 use std::process::{Command, ExitCode};
@@ -27,6 +28,9 @@ enum Cmd {
     },
     /// Go back to the previous image on next boot
     Rollback,
+    /// Create the account the installer staged (run once by ferrite-firstboot.service)
+    #[command(hide = true)]
+    Firstboot,
 }
 
 fn main() -> ExitCode {
@@ -41,6 +45,13 @@ fn main() -> ExitCode {
             bootc(&args)
         }
         Cmd::Rollback => bootc(&["rollback"]),
+        Cmd::Firstboot => match firstboot::run() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("ferrite firstboot: {e}");
+                ExitCode::FAILURE
+            }
+        },
     }
 }
 

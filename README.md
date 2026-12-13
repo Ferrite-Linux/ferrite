@@ -63,6 +63,12 @@ Tested on Apple Silicon, in a Fedora 44 Lima VM with rootful podman:
   boots to `running` with no failed units, user in `wheel`, btrfs root, `ferrite status` OK.
 - Interactive install (`config/iso.toml`): built the same way, not walked through by hand yet.
 - x86_64: not built locally yet (CI builds it on a native runner).
+- `just live-qcow2 arm64`: boots straight into `ferrite-comp` + `ferrite-installer` on tty1
+  (virtio-gpu, llvmpipe). Clicked and typed through every page in QEMU and installed to a
+  blank disk for real (under 2 min). The installed disk boots to `running`; first boot
+  created the account from the installer, and its password and sudo work.
+- The live system needs the payload image in its container storage (`localhost/ferrite:latest`).
+  No bootable live ISO for the GUI installer yet: next step.
 
 ## Installer ISO
 
@@ -85,6 +91,23 @@ to `/etc/fstab` that can't be applied to the read-only composefs root.
 
 `config/iso.toml` is the interactive installer; `config/iso-test.toml` installs unattended
 (wipes the first disk, user `ferrite`/`ferrite`): `just iso arm64 config/iso-test.toml`.
+
+## GUI: compositor, toolkit, installer
+
+All Rust, no GTK, no Qt, no Anaconda:
+
+| Crate | What it is |
+|---|---|
+| `crates/ferrite-ui` | Ferrite's own widget toolkit. Immediate-mode widgets drawn with tiny-skia, text with cosmic-text, shown through Wayland shm (smithay-client-toolkit). `render_png` draws any app to a PNG without a display. |
+| `crates/ferrite-comp` | Wayland compositor on Smithay. DRM/KMS + GBM/EGL (GLES, works on llvmpipe too), libinput, libseat. xdg-shell, wlr-layer-shell, fullscreen, own cursor. `ferrite-comp -- CMD` runs CMD as the session. Ctrl+Alt+Backspace quits, Ctrl+Alt+F<n> switches VT. |
+| `crates/ferrite-installer` | Graphical installer: Welcome, Disk, Account, Review, Install. Writes the image with `bootc install to-disk`, then stages the account in `/etc/ferrite/firstboot.json` (SHA-512 crypt hash); `ferrite-firstboot.service` runs `ferrite firstboot` to create the user on first boot. |
+
+```sh
+just live arm64                                   # live installer image (Containerfile.live)
+just live-qcow2 arm64                             # same, as a VM disk for testing
+ferrite-installer --screenshot output/screens     # render every page to PNG
+ferrite-installer --dry-run --windowed            # click through without touching disks
+```
 
 ## Rename / rebrand checklist
 
@@ -112,6 +135,9 @@ and other tools rely on it). Ferrite's own version is `FERRITE_VERSION` and `PRE
 - [ ] Ferrite package/update tool in Rust (wrapping bootc + dnf for layered packages)
 - [ ] Image signing (cosign / sigstore) and `bootc` signature enforcement
 - [ ] Plymouth boot splash + GRUB theme
-- [ ] Wayland compositor (e.g. built on [smithay](https://github.com/Smithay/smithay))
-- [ ] Ferrite DE: panel, launcher, settings, notifications (Rust; iced / GTK4-rs / slint)
+- [x] Wayland compositor on [smithay](https://github.com/Smithay/smithay) (`ferrite-comp`; single output for now)
+- [x] Own GUI toolkit (`ferrite-ui`) and graphical installer (`ferrite-installer`)
+- [ ] Live installer ISO that boots straight into `ferrite-comp` + `ferrite-installer`
+- [ ] Compositor: hotplug + multi-monitor, keyboard layouts, window moving/tiling
+- [ ] Ferrite DE: panel, launcher, settings, notifications (all on `ferrite-ui`)
 - [ ] `ferrite-desktop` image variant built `FROM` the CLI image

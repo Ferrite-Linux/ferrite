@@ -3,7 +3,8 @@
 #   podman build --platform linux/amd64 ...   /   --platform linux/arm64 ...
 ARG FEDORA_VERSION=45
 
-# ---------- Stage 1: build the Ferrite Rust workspace ----------
+# ---------- Stage 1: build the Ferrite CLI ----------
+# (GUI crates are built in Containerfile.live, which needs extra -devel packages)
 FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS rust-build
 RUN dnf -y install --setopt=install_weak_deps=False cargo rust gcc && dnf clean all
 WORKDIR /src
@@ -11,9 +12,9 @@ COPY Cargo.toml Cargo.lock* ./
 COPY crates ./crates
 RUN --mount=type=cache,target=/root/.cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked --workspace \
+    cargo build --release --locked -p ferrite-cli \
  && mkdir -p /out/bin \
- && find target/release -maxdepth 1 -type f -executable -exec cp {} /out/bin/ \;
+ && cp target/release/ferrite /out/bin/
 
 # ---------- Stage 2: the OS image ----------
 FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
@@ -41,7 +42,8 @@ RUN dnf -y install --setopt=install_weak_deps=False \
 COPY system_files/ /
 RUN sed -i "s/@FEDORA_VERSION@/${FEDORA_VERSION}/g" /usr/lib/os-release \
  && echo "ferrite" > /etc/hostname \
- && chmod 0644 /etc/profile.d/ferrite-greeting.sh
+ && chmod 0644 /etc/profile.d/ferrite-greeting.sh \
+ && systemctl enable ferrite-firstboot.service
 
 # Ferrite Rust binaries
 COPY --from=rust-build /out/bin/ /usr/bin/

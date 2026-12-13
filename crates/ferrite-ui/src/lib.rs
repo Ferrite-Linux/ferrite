@@ -1,0 +1,95 @@
+//! ferrite-ui: Ferrite's own GUI toolkit.
+//!
+//! - Rendering: tiny-skia (software 2D), text via cosmic-text.
+//! - Model: immediate mode. An [`App`] draws its whole window in
+//!   [`App::frame`] every time something changes.
+//! - Windows: Wayland (xdg-shell) through smithay-client-toolkit, or offscreen
+//!   to a PNG with [`render_png`] (used for screenshots and tests).
+
+pub mod canvas;
+pub mod theme;
+pub mod ui;
+#[cfg(feature = "wayland")]
+mod wayland;
+
+pub use canvas::{FontWeight, Rect, TextEngine};
+pub use theme::{Color, Theme};
+pub use ui::{ButtonKind, Input, Key, StepState, Ui, UiMemory};
+
+#[derive(Clone, Debug)]
+pub struct WindowOptions {
+    pub title: String,
+    pub app_id: String,
+    pub size: (u32, u32),
+    /// Ask the compositor for a fullscreen window.
+    pub fullscreen: bool,
+}
+
+pub trait App {
+    /// Draw the whole window. Called after input and whenever [`App::poll`]
+    /// reports a change.
+    fn frame(&mut self, ui: &mut Ui);
+
+    /// Called about ten times a second; return true if the window should be
+    /// redrawn (e.g. a background job made progress).
+    fn poll(&mut self) -> bool {
+        false
+    }
+
+    /// Return true to close the window.
+    fn should_exit(&self) -> bool {
+        false
+    }
+}
+
+/// Draw one frame into an RGBA (premultiplied) pixel buffer.
+#[allow(clippy::too_many_arguments)] // one call per backend; a struct would only rename them
+pub fn draw_frame(
+    app: &mut dyn App,
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    text: &mut TextEngine,
+    input: &Input,
+    mem: &mut UiMemory,
+    theme: &Theme,
+) {
+    let mut pix = tiny_skia::PixmapMut::from_bytes(pixels, width, height).expect("pixmap size");
+    pix.fill(theme.bg.skia());
+    let mut ui = Ui::new(&mut pix, text, input, mem, theme);
+    app.frame(&mut ui);
+}
+
+/// Render `app` offscreen and write a PNG. Useful for screenshots and tests.
+pub fn render_png(
+    app: &mut dyn App,
+    width: u32,
+    height: u32,
+    path: &std::path::Path,
+) -> Result<(), String> {
+    let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("bad size")?;
+    let mut text = TextEngine::new();
+    let mut mem = UiMemory::default();
+    let theme = Theme::default();
+    let input = Input::default();
+    // Two passes so layout-dependent state (focus order) settles.
+    for _ in 0..2 {
+        draw_frame(
+            app,
+            pixmap.data_mut(),
+            width,
+            height,
+            &mut text,
+            &input,
+            &mut mem,
+            &theme,
+        );
+    }
+    pixmap.save_png(path).map_err(|e| e.to_string())
+}
+
+/// Open a Wayland window and run `app` until it exits or is closed.
+#[cfg(feature = "wayland")]
+pub fn run(app: Box<dyn App>, options: WindowOptions) -> Result<(), Box<dyn std::error::Error>> {
+    wayland::run(app, options)
+}

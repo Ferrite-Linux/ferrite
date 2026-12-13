@@ -1,0 +1,42 @@
+# Ferrite live installer: Ferrite + the ferrite-comp compositor running the
+# ferrite-installer GUI on tty1. No GTK, no Anaconda.
+#   just live            (builds the base image first)
+ARG BASE=localhost/ferrite:latest
+ARG FEDORA_VERSION=45
+
+# ---------- Stage 1: build the GUI crates ----------
+FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS gui-build
+RUN dnf -y install --setopt=install_weak_deps=False \
+        cargo rust gcc pkgconf-pkg-config \
+        libseat-devel libinput-devel systemd-devel libdrm-devel mesa-libgbm-devel \
+        mesa-libEGL-devel libxkbcommon-devel wayland-devel fontconfig-devel freetype-devel \
+    && dnf clean all
+WORKDIR /src
+COPY Cargo.toml Cargo.lock* ./
+COPY crates ./crates
+RUN --mount=type=cache,target=/root/.cargo/registry \
+    --mount=type=cache,target=/src/target \
+    cargo build --release --locked -p ferrite-comp -p ferrite-installer \
+ && mkdir -p /out/bin \
+ && cp target/release/ferrite-comp target/release/ferrite-installer /out/bin/
+
+# ---------- Stage 2: live environment ----------
+FROM ${BASE}
+
+# Runtime libraries for the compositor (KMS, GBM/EGL incl. llvmpipe, input) and a UI font
+RUN dnf -y install --setopt=install_weak_deps=False \
+        libseat libinput libxkbcommon xkeyboard-config libwayland-server libdrm \
+        mesa-dri-drivers mesa-libgbm mesa-libEGL libglvnd-egl \
+        fontconfig google-noto-sans-vf-fonts \
+    && dnf clean all \
+    && rm -rf /var/cache/libdnf5 /var/lib/dnf /var/log/dnf5.log /var/cache/ldconfig /run/dnf /var/cache/libX11
+
+COPY --from=gui-build /out/bin/ /usr/bin/
+COPY live_files/ /
+
+RUN sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Ferrite 0.1.0 Live Installer"/' /usr/lib/os-release \
+ && systemctl enable ferrite-installer-session.service \
+ && systemctl mask getty@tty1.service kmsconvt@tty1.service \
+ && systemctl set-default graphical.target \
+ && ferrite-installer --help >/dev/null \
+ && bootc container lint

@@ -1,0 +1,13 @@
+[Unit]
+Description=Create the account set up by the Ferrite installer
+ConditionPathExists=/etc/ferrite/firstboot.json
+After=local-fs.target systemd-sysusers.service systemd-tmpfiles-setup.service
+Before=systemd-user-sessions.service getty@tty1.service ferrite-session.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/ferrite firstboot
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

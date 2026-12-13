@@ -1,0 +1,30 @@
+[Unit]
+Description=Ferrite graphical installer
+Documentation=https://github.com/ferrite-os/ferrite
+After=systemd-user-sessions.service plymouth-quit-wait.service systemd-logind.service
+# Fedora draws text consoles with kmscon, which holds DRM master on its VT:
+# take tty1 from it (and from a plain getty, if one is configured).
+Conflicts=getty@tty1.service kmsconvt@tty1.service
+After=getty@tty1.service kmsconvt@tty1.service
+
+[Service]
+# ferrite-comp opens the GPU and input devices through logind (libseat),
+# so it needs a real session on tty1: PAMName gives it one.
+ExecStart=/usr/bin/ferrite-comp -- /usr/bin/ferrite-installer
+EnvironmentFile=-/etc/ferrite/installer.env
+User=root
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical.target
