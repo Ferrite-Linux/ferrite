@@ -1,0 +1,46 @@
+# Ferrite installer environment.
+#
+# bootc-image-builder's `bootc-installer` type boots THIS image as the live
+# installer (Anaconda, text mode) and embeds the real Ferrite image as the
+# install payload. Build it FROM the Ferrite image so the installer is branded
+# and uses the same kernel.
+#
+#   podman build -f Containerfile.installer --build-arg BASE=localhost/ferrite:arm64 \
+#       -t localhost/ferrite-installer:arm64 .
+ARG BASE=localhost/ferrite:latest
+FROM ${BASE}
+
+RUN set -eux; \
+    case "$(uname -m)" in \
+        aarch64) efi=aa64; extra="" ;; \
+        x86_64)  efi=x64;  extra="grub2-pc grub2-pc-modules grub2-tools-extra" ;; \
+        *) echo "unsupported arch $(uname -m)"; exit 1 ;; \
+    esac; \
+    dnf -y install --setopt=install_weak_deps=False \
+        anaconda-tui \
+        anaconda-dracut \
+        anaconda-install-env-deps \
+        lorax-templates-generic \
+        dracut-live \
+        prefixdevname \
+        "grub2-efi-${efi}-cdboot" \
+        $extra; \
+    dnf clean all; \
+    rm -rf /var/cache/libdnf5 /var/lib/dnf /var/log/dnf5.log /var/cache/ldconfig /run/dnf; \
+    # bootc images keep EFI binaries under /usr/lib/efi; the ISO builder
+    # expects them in /boot/efi/EFI/fedora like a classic install.
+    mkdir -p /boot/efi/EFI/fedora; \
+    for d in /usr/lib/efi/*/*/EFI/fedora; do cp -a "$d"/. /boot/efi/EFI/fedora/; done; \
+    ls /boot/efi/EFI/fedora; \
+    test -e "/boot/efi/EFI/fedora/shim${efi}.efi"; \
+    # On bootc, /mnt /root /home /srv are symlinks into /var. Installer
+    # environment only:
+    # - /mnt must be a real directory: Anaconda mounts the target at
+    #   /mnt/sysroot, and tools like systemd-tmpfiles --root refuse paths that
+    #   resolve to /var/mnt/sysroot instead.
+    # - the other targets must exist because Lorax's templates write through them.
+    rm /mnt && mkdir /mnt; \
+    mkdir -p /var/roothome /var/home /var/srv /var/opt
+
+# Installer-only branding: the installer's own label.
+RUN sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Ferrite 0.1.0 Installer"/' /usr/lib/os-release

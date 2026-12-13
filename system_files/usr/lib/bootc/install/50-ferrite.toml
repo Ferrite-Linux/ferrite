@@ -1,0 +1,3 @@
+# Ferrite installs to btrfs by default (bootc install, bootc-image-builder, Anaconda)
+[install.filesystem.root]
+type = "btrfs"

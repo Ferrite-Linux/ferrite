@@ -25,10 +25,16 @@ smoke target=arch:
     sudo podman run --rm --platform linux/{{target}} {{image}}:{{target}} \
         sh -c 'fastfetch; cat /usr/lib/os-release; ferrite info'
 
-# Installer ISO -> output/bootiso/install.iso
-# KNOWN BROKEN for Fedora 45 with bootc-image-builder:latest (see README)
-iso target=arch: (build target)
-    just _bib anaconda-iso {{target}} config/iso.toml
+# Installer environment image (Anaconda on top of Ferrite), used to make the ISO
+installer target=arch: (build target)
+    sudo podman build --platform linux/{{target}} -f Containerfile.installer \
+        --build-arg BASE={{image}}:{{target}} -t {{image}}-installer:{{target}} .
+
+# Installer ISO -> output/bootiso/install.iso (interactive text installer)
+# config=config/iso-test.toml gives an unattended install that WIPES the first disk
+iso target=arch config="config/iso.toml": (installer target)
+    just _bib bootc-installer {{target}} {{config}} {{image}}-installer:{{target}} \
+        --installer-payload-ref {{image}}:{{target}}
 
 # VM disk -> output/qcow2/disk.qcow2
 qcow2 target=arch: (build target)
@@ -38,7 +44,7 @@ qcow2 target=arch: (build target)
 raw target=arch: (build target)
     just _bib raw {{target}} config/disk.toml
 
-_bib type target config:
+_bib type target config src=(image + ":" + target) *extra="":
     mkdir -p output
     sudo podman run --rm -it --privileged --pull=newer \
         --security-opt label=type:unconfined_t \
@@ -46,7 +52,7 @@ _bib type target config:
         -v ./output:/output \
         -v /var/lib/containers/storage:/var/lib/containers/storage \
         {{bib}} --type {{type}} --target-arch {{ if target == "arm64" { "aarch64" } else { "x86_64" } }} \
-        --rootfs btrfs {{image}}:{{target}}
+        --rootfs btrfs {{extra}} {{src}}
 
 # Boot the qcow2 in QEMU (native arch). Serial console in this terminal; quit: Ctrl-a x
 # Opened with snapshot=on, so nothing you do in the VM is written to the disk.

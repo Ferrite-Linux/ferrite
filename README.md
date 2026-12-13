@@ -19,6 +19,7 @@ from `quay.io/fedora/fedora-bootc`. That means:
 
 ```
 Containerfile              the OS: Fedora bootc base + packages + branding + Rust binaries
+Containerfile.installer    installer environment for the ISO (Anaconda on top of Ferrite)
 system_files/              files copied as-is onto /
   usr/lib/os-release         NAME=Ferrite, ID=ferrite, ID_LIKE=fedora
   usr/share/ferrite/logo.txt fastfetch logo
@@ -48,13 +49,7 @@ just raw arm64        # raw disk for ARM  -> output/image/disk.raw
 
 CI (`.github/workflows/build.yml`) builds amd64 on `ubuntu-24.04` and arm64 on
 `ubuntu-24.04-arm`, pushes `ghcr.io/<owner>/ferrite:latest` as a multi-arch image,
-and has an ISO job, currently switched off (see Status).
-
-After installing from an ISO, point the system at the registry so updates arrive:
-
-```bash
-sudo bootc switch ghcr.io/<owner>/ferrite:latest
-```
+and builds installer ISOs for tags or a manual run with "Also build installer ISOs".
 
 ## Status (2026-12-13)
 
@@ -63,12 +58,33 @@ Tested on Apple Silicon, in a Fedora 44 Lima VM with rootful podman:
 - `just build arm64`: image builds, `bootc container lint` passes with no warnings.
 - `just qcow2 arm64` + `just vm`: boots in about 6 s to the Ferrite login banner. Login shows
   the fastfetch greeting, `systemctl is-system-running` says `running`, `ferrite status` works.
-- `just iso`: **broken upstream**. The current `bootc-image-builder:latest` can't build a
-  Fedora 45 installer ISO, even for stock `quay.io/fedora/fedora-bootc:45`: it installs
-  Fedora 45 packages with its own CentOS 9 `rpm`, which fails. Until that's fixed, use the
-  qcow2 or `just raw` disk image, or build an installer container for the `bootc-installer`
-  type (it needs shim/GRUB and an installer inside the image).
+- `just iso arm64 config/iso-test.toml`: builds a 2.3 GB installer ISO. Booted in QEMU, it
+  installs Ferrite unattended to a blank disk in under two minutes; the installed system
+  boots to `running` with no failed units, user in `wheel`, btrfs root, `ferrite status` OK.
+- Interactive install (`config/iso.toml`): built the same way, not walked through by hand yet.
 - x86_64: not built locally yet (CI builds it on a native runner).
+
+## Installer ISO
+
+`bootc-image-builder`'s classic `anaconda-iso` type can't build Fedora 45 ISOs right now
+(it installs Fedora 45 packages with its own CentOS 9 `rpm`, which fails, even for stock
+`fedora-bootc:45`). So Ferrite uses the `bootc-installer` type instead:
+
+1. `Containerfile.installer` builds `ferrite-installer`: Ferrite + Anaconda (text mode),
+   its dracut modules, Lorax templates, and shim/GRUB copied to `/boot/efi`.
+2. bootc-image-builder boots that image as the live installer and embeds the real
+   `ferrite` image as the install payload (`--installer-payload-ref`).
+3. After install, the system tracks the payload ref for updates. CI passes
+   `ghcr.io/<owner>/ferrite:latest`; a local build tracks `localhost/ferrite:<arch>`, so run
+   `sudo bootc switch ghcr.io/<owner>/ferrite:latest` once on those.
+
+Two bootc quirks the installer works around (details in the files):
+`Containerfile.installer` turns `/mnt` back into a real directory for Anaconda, and the
+Ferrite image skips `systemd-remount-fs` on bootc boots, because Anaconda writes a `/` line
+to `/etc/fstab` that can't be applied to the read-only composefs root.
+
+`config/iso.toml` is the interactive installer; `config/iso-test.toml` installs unattended
+(wipes the first disk, user `ferrite`/`ferrite`): `just iso arm64 config/iso-test.toml`.
 
 ## Rename / rebrand checklist
 

@@ -1,0 +1,11 @@
+# Unattended install, for automated testing only (wipes the first disk!).
+# Test user: ferrite / ferrite. Powers off when done.
+[customizations.installer.kickstart]
+contents = """
+text
+zerombr
+clearpart --all --initlabel
+autopart --type=btrfs --noswap
+user --name=ferrite --groups=wheel --password=ferrite --plaintext
+poweroff
+"""
