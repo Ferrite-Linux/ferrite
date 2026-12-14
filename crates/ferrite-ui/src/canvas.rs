@@ -87,6 +87,8 @@ pub struct TextEngine {
     inter_display: bool,
     /// Text outside this rectangle is not drawn (scrolling lists).
     pub clip: Option<Rect>,
+    /// Every text size is multiplied by this (large text).
+    pub size_scale: f32,
     /// Lay out the next calls in the monospace font.
     pub mono: bool,
 }
@@ -130,6 +132,7 @@ impl TextEngine {
             inter,
             inter_display,
             clip: None,
+            size_scale: 1.0,
             mono: false,
         }
     }
@@ -187,6 +190,7 @@ impl TextEngine {
         weight: FontWeight,
         max_width: Option<f32>,
     ) -> (f32, f32) {
+        let size = size * self.size_scale;
         let buf = self.layout(text, size, weight, max_width);
         let mut w: f32 = 0.0;
         let mut h: f32 = 0.0;
@@ -210,6 +214,9 @@ impl TextEngine {
         color: Color,
         max_width: Option<f32>,
     ) {
+        // At HiDPI, shape and rasterize at the pixel size.
+        let k = scale();
+        let (x, y, size, max_width) = (x * k, y * k, size * self.size_scale * k, max_width.map(|m| m * k));
         // Shape first (borrows self.layouts), then rasterize with the cache.
         self.layout(text, size, weight, max_width);
         let key = LayoutKey {
@@ -225,10 +232,10 @@ impl TextEngine {
         let (pw, ph) = (pix.width() as i32, pix.height() as i32);
         let (cx0, cy0, cx1, cy1) = match self.clip {
             Some(c) => (
-                c.x.max(0.0) as i32,
-                c.y.max(0.0) as i32,
-                (c.right() as i32).min(pw),
-                (c.bottom() as i32).min(ph),
+                (c.x * k).max(0.0) as i32,
+                (c.y * k).max(0.0) as i32,
+                ((c.right() * k) as i32).min(pw),
+                ((c.bottom() * k) as i32).min(ph),
             ),
             None => (0, 0, pw, ph),
         };
@@ -264,6 +271,32 @@ impl TextEngine {
             },
         );
     }
+}
+
+thread_local! {
+    static SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+}
+
+/// Draw everything `s` times larger (HiDPI): coordinates stay logical.
+pub fn set_scale(s: f32) {
+    SCALE.with(|c| c.set(if s > 0.0 { s } else { 1.0 }));
+}
+
+/// The current drawing scale.
+pub fn scale() -> f32 {
+    SCALE.with(|c| c.get())
+}
+
+/// Logical coordinates to pixels.
+fn tf() -> Transform {
+    let s = scale();
+    Transform::from_scale(s, s)
+}
+
+/// The logical size of a pixmap at the current scale.
+pub fn logical_size(pix: &PixmapMut) -> (f32, f32) {
+    let s = scale();
+    (pix.width() as f32 / s, pix.height() as f32 / s)
 }
 
 /// A rounded-rectangle path.
@@ -310,7 +343,7 @@ pub fn fill_rect(pix: &mut PixmapMut, r: Rect, radius: f32, color: Color) {
             &path,
             &paint(color),
             FillRule::Winding,
-            Transform::identity(),
+            tf(),
             None,
         );
     }
@@ -363,7 +396,7 @@ pub fn fill_rect_corners(pix: &mut PixmapMut, r: Rect, radii: [f32; 4], color: C
             &path,
             &paint(color),
             FillRule::Winding,
-            Transform::identity(),
+            tf(),
             None,
         );
     }
@@ -403,7 +436,7 @@ pub fn stroke_rect(pix: &mut PixmapMut, r: Rect, radius: f32, width: f32, color:
             width,
             ..Stroke::default()
         };
-        pix.stroke_path(&path, &paint(color), &stroke, Transform::identity(), None);
+        pix.stroke_path(&path, &paint(color), &stroke, tf(), None);
     }
 }
 
@@ -413,7 +446,7 @@ pub fn fill_circle(pix: &mut PixmapMut, cx: f32, cy: f32, radius: f32, color: Co
             &path,
             &paint(color),
             FillRule::Winding,
-            Transform::identity(),
+            tf(),
             None,
         );
     }
@@ -425,7 +458,7 @@ pub fn stroke_circle(pix: &mut PixmapMut, cx: f32, cy: f32, radius: f32, width: 
             width,
             ..Stroke::default()
         };
-        pix.stroke_path(&path, &paint(color), &stroke, Transform::identity(), None);
+        pix.stroke_path(&path, &paint(color), &stroke, tf(), None);
     }
 }
 
@@ -467,7 +500,7 @@ pub fn stroke_polyline(pix: &mut PixmapMut, points: &[(f32, f32)], width: f32, c
             line_join: tiny_skia::LineJoin::Round,
             ..Stroke::default()
         };
-        pix.stroke_path(&path, &paint(color), &stroke, Transform::identity(), None);
+        pix.stroke_path(&path, &paint(color), &stroke, tf(), None);
     }
 }
 
@@ -491,7 +524,7 @@ pub fn draw_logo(pix: &mut PixmapMut, cx: f32, cy: f32, size: f32, body: Color, 
             &hex,
             &paint(body),
             FillRule::Winding,
-            Transform::identity(),
+            tf(),
             None,
         );
     }
@@ -518,10 +551,11 @@ pub fn draw_image_in(pix: &mut PixmapMut, img: &crate::icons::Image, dst: Rect, 
     let Some(src) = tiny_skia::PixmapRef::from_bytes(&img.data, img.width, img.height) else {
         return;
     };
+    let (lw, lh) = logical_size(pix);
     let x0 = dst.x.max(clip.x).max(0.0);
     let y0 = dst.y.max(clip.y).max(0.0);
-    let x1 = dst.right().min(clip.right()).min(pix.width() as f32);
-    let y1 = dst.bottom().min(clip.bottom()).min(pix.height() as f32);
+    let x1 = dst.right().min(clip.right()).min(lw);
+    let y1 = dst.bottom().min(clip.bottom()).min(lh);
     let Some(vis) = tiny_skia::Rect::from_ltrb(x0, y0, x1, y1) else {
         return;
     };
@@ -544,6 +578,9 @@ pub fn draw_image_in(pix: &mut PixmapMut, img: &crate::icons::Image, dst: Rect, 
             (s, Transform::from_row(0.0, -s, s, 0.0, dst.x, dst.bottom()))
         }
     };
+    let k = scale();
+    let s = s * k;
+    let t = t.post_scale(k, k);
     let quality = if s >= 2.0 || (s - 1.0).abs() < 0.01 {
         tiny_skia::FilterQuality::Nearest
     } else {
@@ -553,6 +590,9 @@ pub fn draw_image_in(pix: &mut PixmapMut, img: &crate::icons::Image, dst: Rect, 
         shader: tiny_skia::Pattern::new(src, tiny_skia::SpreadMode::Pad, quality, 1.0, t),
         ..Default::default()
     };
+    let Some(vis) = tiny_skia::Rect::from_ltrb(vis.left() * k, vis.top() * k, vis.right() * k, vis.bottom() * k) else {
+        return;
+    };
     pix.fill_rect(vis, &paint, Transform::identity(), None);
 }
 
@@ -560,8 +600,10 @@ pub fn draw_image(pix: &mut PixmapMut, img: &crate::icons::Image, r: Rect) {
     let Some(src) = tiny_skia::PixmapRef::from_bytes(&img.data, img.width, img.height) else {
         return;
     };
-    let sx = r.w / img.width as f32;
-    let sy = r.h / img.height as f32;
+    let k = scale();
+    let sx = r.w / img.width as f32 * k;
+    let sy = r.h / img.height as f32 * k;
+    let r = Rect::new(r.x * k, r.y * k, r.w * k, r.h * k);
     let quality = if (sx - 1.0).abs() < 0.01 && (sy - 1.0).abs() < 0.01 {
         tiny_skia::FilterQuality::Nearest
     } else {

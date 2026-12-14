@@ -1,10 +1,65 @@
-// Ferrite: administrators (group wheel) at the computer may set the time
-// zone and automatic time from Settings without typing their password
-// (there is no polkit agent on the desktop yet).
+// Ferrite has no polkit agent (password prompt) on the desktop, so the
+// things Settings, Osmium and Disks do are allowed here for administrators
+// (group wheel) sitting at the computer. Others are refused, as before.
+
+function ferriteAdmin(subject) {
+    return subject.local && subject.active && subject.isInGroup("wheel");
+}
+
 polkit.addRule(function(action, subject) {
-    if ((action.id == "org.freedesktop.timedate1.set-timezone" ||
-         action.id == "org.freedesktop.timedate1.set-ntp") &&
-        subject.local && subject.active && subject.isInGroup("wheel")) {
+    if (!ferriteAdmin(subject)) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    var id = action.id;
+    // Date & time: time zone and automatic time.
+    if (id == "org.freedesktop.timedate1.set-timezone" ||
+        id == "org.freedesktop.timedate1.set-ntp") {
         return polkit.Result.YES;
     }
+    // Osmium: Fedora packages (layered with rpm-ostree) and system updates.
+    if (id.indexOf("org.projectatomic.rpmostree1.") == 0) {
+        return polkit.Result.YES;
+    }
+    // Disks: mount, unmount, eject, format and check any drive.
+    if (id.indexOf("org.freedesktop.udisks2.") == 0) {
+        return polkit.Result.YES;
+    }
+    // Users: add, change and delete accounts.
+    if (id == "org.freedesktop.accounts.user-administration" ||
+        id == "org.freedesktop.accounts.change-own-user-data" ||
+        id == "org.freedesktop.accounts.change-own-password") {
+        return polkit.Result.YES;
+    }
+    // Users: parental controls (the root helper).
+    if (id == "org.freedesktop.policykit.exec" &&
+        action.lookup("program") == "/usr/libexec/ferrite-admin") {
+        return polkit.Result.YES;
+    }
+    // Network: system-wide connections, hotspot and VPNs.
+    if (id.indexOf("org.freedesktop.NetworkManager.") == 0) {
+        return polkit.Result.YES;
+    }
+    // Printers (through cups-pk-helper, when installed).
+    if (id.indexOf("org.opensuse.cupspkhelper.mechanism.") == 0) {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});
+
+// Everyone at the computer: change their own name and password, mount
+// removable drives (USB sticks) and set the power mode.
+polkit.addRule(function(action, subject) {
+    if (!(subject.local && subject.active)) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    var id = action.id;
+    if (id == "org.freedesktop.accounts.change-own-user-data" ||
+        id == "org.freedesktop.udisks2.filesystem-mount" ||
+        id == "org.freedesktop.udisks2.eject-media" ||
+        id == "org.freedesktop.udisks2.power-off-drive" ||
+        id == "net.hadess.PowerProfiles.switch-profile" ||
+        id == "org.freedesktop.UPower.PowerProfiles.switch-profile") {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
 });

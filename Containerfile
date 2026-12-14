@@ -19,7 +19,11 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
     cargo build --release --locked \
  && mkdir -p /out/bin \
  && cd target/release \
- && cp ferrite ferrite-comp ferrite-greeter ferrite-installer ferrite-settings /out/bin/
+ && mkdir -p /out/libexec \
+ && cp ferrite ferrite-comp ferrite-greeter ferrite-installer ferrite-settings \
+       ferrite-files ferrite-text ferrite-calc ferrite-images ferrite-docs ferrite-media \
+       ferrite-archives ferrite-tasks ferrite-disks ferrite-scan osmium /out/bin/ \
+ && cp ferrite-admin /out/libexec/
 
 # ---------- Stage 2: the OS image ----------
 FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
@@ -55,6 +59,23 @@ RUN dnf -y install --setopt=install_weak_deps=False \
     && dnf clean all \
     && rm -rf /var/cache/libdnf5 /var/lib/dnf /var/log/dnf5.log /var/cache/ldconfig /run/dnf
 
+# Hardware and system services behind Settings, the panel and the apps:
+# sound (PipeWire), Bluetooth, printing and scanning (CUPS, SANE with
+# driverless network scanners), power (UPower, power profiles), drives
+# (UDisks), accounts, Wi-Fi, VPNs, the captive-portal check, the screen
+# reader's voice, Flathub (Osmium) and libmpv (Media).
+RUN dnf -y install --setopt=install_weak_deps=False \
+        pipewire pipewire-pulseaudio pipewire-alsa wireplumber \
+        bluez \
+        cups cups-filters sane-backends sane-airscan \
+        upower power-profiles-daemon \
+        udisks2 accountsservice xdg-user-dirs \
+        NetworkManager-wifi NetworkManager-openvpn NetworkManager-config-connectivity-fedora \
+        speech-dispatcher speech-dispatcher-espeak-ng espeak-ng \
+        flatpak appstream-data mpv-libs \
+    && dnf clean all \
+    && rm -rf /var/cache/libdnf5 /var/lib/dnf /var/log/dnf5.log /var/cache/ldconfig /run/dnf
+
 # Branding overlay (os-release, issue, fastfetch config + logo, greeting)
 # Staged and normalised first: a checkout with a strict umask would otherwise
 # give new directories mode 700 and hide their files from users.
@@ -65,13 +86,15 @@ RUN chmod -R u+rwX,go+rX-w /tmp/system_files \
 RUN sed -i "s/@FEDORA_VERSION@/${FEDORA_VERSION}/g" /usr/lib/os-release \
  && echo "ferrite" > /etc/hostname \
  && chmod 0644 /etc/profile.d/ferrite-greeting.sh \
- && systemctl enable ferrite-firstboot.service greetd.service \
+ && systemctl enable ferrite-firstboot.service greetd.service ferrite-usage.timer \
+       bluetooth.service cups.socket \
  && systemctl set-default graphical.target
 
 # Ferrite Rust binaries. `dnf` becomes ferrite's package front end on a booted
 # system (install/remove are layered with rpm-ostree, so they survive reboots
 # and updates); in container builds it is plain dnf5.
 COPY --from=rust-build /out/bin/ /usr/bin/
+COPY --from=rust-build /out/libexec/ /usr/libexec/
 RUN ln -sf ferrite /usr/bin/dnf
 
 # Sanity checks: fail the build if branding didn't apply
@@ -80,6 +103,9 @@ RUN . /usr/lib/os-release && test "$ID" = ferrite && test "$VERSION_ID" = "${FED
  && dnf --version >/dev/null \
  && ferrite-comp --help 2>&1 | grep -q usage \
  && ferrite-settings --help | grep -q pages \
+ && test -x /usr/libexec/ferrite-admin && test -x /usr/bin/osmium && test -x /usr/bin/ferrite-scan \
+ && for d in /usr/share/applications/ferrite-*.desktop /usr/share/applications/osmium.desktop; do \
+        test -x "/usr/bin/$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "$d")" || { echo "missing for $d"; exit 1; }; done \
  && test -x /usr/bin/Xwayland \
  && fc-list | grep -q "Inter Display" \
  && test "$(stat -c %a /etc/alacritty /etc/xdg/fastfetch /usr/share/ferrite | sort -u)" = 755 \

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Calculator
+GenericName=Calculator
+Comment=Sums, scientific functions and conversions
+Exec=ferrite-calc
+Icon=ferrite-calc
+Categories=Utility;Calculator;
+StartupWMClass=org.ferrite.Calculator
+Terminal=false

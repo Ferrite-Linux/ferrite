@@ -8,4 +8,5 @@ license.workspace = true
 [dependencies]
 ferrite-ui = { path = "../ferrite-ui" }
 ferrite-config = { path = "../ferrite-config" }
+ferrite-sys = { path = "../ferrite-sys" }
 serde_json = "1"

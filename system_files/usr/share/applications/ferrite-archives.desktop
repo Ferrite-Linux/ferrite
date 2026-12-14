@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Archives
+GenericName=Archive Manager
+Comment=Open, extract and make zip, tar and 7z files
+Exec=ferrite-archives %f
+Icon=ferrite-archives
+Categories=Utility;Archiving;Compression;
+StartupWMClass=org.ferrite.Archives
+Terminal=false
+MimeType=application/zip;application/x-tar;application/gzip;application/x-compressed-tar;application/x-xz;application/x-xz-compressed-tar;application/zstd;application/x-zstd-compressed-tar;application/x-7z-compressed;application/x-bzip2;application/x-bzip2-compressed-tar;

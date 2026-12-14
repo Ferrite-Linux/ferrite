@@ -11,3 +11,4 @@ path = "src/main.rs"
 
 [dependencies]
 ferrite-ui = { path = "../ferrite-ui" }
+ferrite-desktop = { path = "../ferrite-desktop" }

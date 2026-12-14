@@ -346,7 +346,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             w = w.max(lw + sw + 2.0 * space::M + size::ICON + space::M + space::XL);
         }
         let h = items.len() as f32 * row + seps * (space::S + 1.0) + 2.0 * pad;
-        let (ww, wh) = (self.pix.width() as f32, self.pix.height() as f32);
+        let (ww, wh) = crate::canvas::logical_size(self.pix);
         let x = at.0.min(ww - w - space::XS).max(space::XS);
         let y = if at.1 + h > wh - space::XS { (at.1 - h).max(space::XS) } else { at.1 };
         let r = Rect::new(x, y, w, h);
@@ -420,7 +420,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         f: impl FnOnce(&mut Ui<'a, 'p>, Rect) -> R,
     ) -> R {
         let t = self.theme;
-        let (ww, wh) = (self.pix.width() as f32, self.pix.height() as f32);
+        let (ww, wh) = crate::canvas::logical_size(self.pix);
         let w = w.min(ww - 2.0 * space::L);
         let h = h.min(wh - 2.0 * space::L);
         let card = Rect::new((ww - w) / 2.0, (wh - h) / 2.0, w, h);
@@ -539,7 +539,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     /// A toast-like message at the bottom centre of the window.
     pub fn banner(&mut self, msg: &str, error: bool) {
         let t = self.theme;
-        let (ww, wh) = (self.pix.width() as f32, self.pix.height() as f32);
+        let (ww, wh) = crate::canvas::logical_size(self.pix);
         let w = self.measure(msg, text::BODY, FontWeight::Medium).0 + 2.0 * space::L + 18.0;
         let r = Rect::new((ww - w) / 2.0, wh - 64.0, w, 40.0);
         self.shadow(r, 20.0, elevation::MID);

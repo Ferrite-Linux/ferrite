@@ -295,6 +295,16 @@ pub fn about_slow() -> Result<String, String> {
     Ok(out)
 }
 
+
+/// This computer's name.
+pub fn hostname() -> String {
+    std::fs::read_to_string("/etc/hostname")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "ferrite".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

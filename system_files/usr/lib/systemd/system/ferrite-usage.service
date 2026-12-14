@@ -1,0 +1,7 @@
+[Unit]
+Description=Ferrite parental controls: count screen time and end sessions past the limit
+ConditionDirectoryNotEmpty=/etc/ferrite/restrictions
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/ferrite-admin enforce

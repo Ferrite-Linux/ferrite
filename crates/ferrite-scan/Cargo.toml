@@ -1,0 +1,16 @@
+[package]
+name = "ferrite-scan"
+description = "Scanner: Ferrite's document and photo scanner (SANE)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ferrite-scan"
+path = "src/main.rs"
+
+[dependencies]
+ferrite-ui = { path = "../ferrite-ui" }
+ferrite-desktop = { path = "../ferrite-desktop" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+image = { version = "0.25", default-features = false, features = ["png"] }

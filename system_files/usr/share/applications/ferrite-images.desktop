@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Images
+GenericName=Image Viewer
+Comment=Look at photos and pictures
+Exec=ferrite-images %f
+Icon=ferrite-images
+Categories=Graphics;Viewer;
+StartupWMClass=org.ferrite.Images
+Terminal=false
+MimeType=image/png;image/jpeg;image/gif;image/webp;image/bmp;image/tiff;image/x-icon;image/x-portable-pixmap;image/x-tga;image/qoi;image/vnd.radiance;

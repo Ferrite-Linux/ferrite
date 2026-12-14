@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Disks
+GenericName=Disk Utility
+Comment=Drives, partitions, formatting and drive health
+Exec=ferrite-disks
+Icon=ferrite-disks
+Categories=System;Utility;
+StartupWMClass=org.ferrite.Disks
+Terminal=false

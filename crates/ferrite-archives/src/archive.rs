@@ -393,7 +393,7 @@ mod tests {
         std::fs::write(src.join("b.txt"), "world").unwrap();
         for f in Format::ALL {
             let out = dir.join(format!("test.{}", f.ext()));
-            create(&[src.clone()], &out, f, &|_| {}).unwrap();
+            create(std::slice::from_ref(&src), &out, f, &|_| {}).unwrap();
             let items = list(&out).unwrap();
             assert!(items.iter().any(|i| i.path == "folder/a.txt"), "{f:?}: {items:?}");
             let dest = dir.join(format!("out-{}", f.ext()));

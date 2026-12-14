@@ -4,10 +4,13 @@
 //! compositor watches and applies at once. System settings (time zone,
 //! Wi-Fi) go through timedatectl and nmcli.
 //!
-//!   ferrite-settings [PAGE]            PAGE: appearance, displays, input,
-//!                                      network, notifications, time, about
+//!   ferrite-settings [PAGE]            PAGE: appearance, displays, sound,
+//!                                      power, network, bluetooth, printers,
+//!                                      input, shortcuts, notifications,
+//!                                      accessibility, users, time, about
 //!   ferrite-settings --screenshot DIR  render every page to DIR/*.png
 
+mod pages;
 mod system;
 
 use std::collections::HashMap;
@@ -22,28 +25,42 @@ use ferrite_ui::{
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Page {
+pub enum Page {
     Appearance,
     Displays,
-    Input,
+    Sound,
+    Power,
     Network,
+    Bluetooth,
+    Printers,
+    Input,
+    Shortcuts,
     Notifications,
+    Accessibility,
+    Users,
     Time,
     About,
 }
 
 /// (page, sidebar label, command-line name, icon)
-const PAGES: [(Page, &str, &str, Glyph); 7] = [
+const PAGES: [(Page, &str, &str, Glyph); 14] = [
     (Page::Appearance, "Appearance", "appearance", Glyph::Palette),
     (Page::Displays, "Displays", "displays", Glyph::Display),
-    (Page::Input, "Keyboard & mouse", "input", Glyph::Keyboard),
+    (Page::Sound, "Sound", "sound", Glyph::Volume),
+    (Page::Power, "Power", "power", Glyph::Battery),
     (Page::Network, "Network", "network", Glyph::Wifi),
+    (Page::Bluetooth, "Bluetooth", "bluetooth", Glyph::Bluetooth),
+    (Page::Printers, "Printers & scanners", "printers", Glyph::Printer),
+    (Page::Input, "Keyboard & mouse", "input", Glyph::Keyboard),
+    (Page::Shortcuts, "Shortcuts", "shortcuts", Glyph::Command),
     (
         Page::Notifications,
         "Notifications & lock",
         "notifications",
         Glyph::Bell,
     ),
+    (Page::Accessibility, "Accessibility", "accessibility", Glyph::Accessibility),
+    (Page::Users, "Users", "users", Glyph::Users),
     (Page::Time, "Date & time", "time", Glyph::Clock),
     (Page::About, "About", "about", Glyph::Info),
 ];
@@ -74,8 +91,10 @@ fn job(f: impl FnOnce() -> Result<String, String> + Send + 'static) -> Job {
 /// How long a status message stays up.
 const MESSAGE_TIME: Duration = Duration::from_secs(4);
 
-struct Settings {
+pub struct Settings {
     page: Page,
+    /// The hardware and system pages' state (pages.rs).
+    x: pages::Extra,
     cfg: Config,
     outputs: OutputsInfo,
     /// Result of the last action, shown as a small banner: (text, ok, when).
@@ -118,6 +137,7 @@ impl Settings {
             || !cfg.input.keyboard_variant.is_empty();
         let mut s = Self {
             page,
+            x: pages::Extra::default(),
             picture: if cfg.appearance.wallpaper.contains('/') {
                 cfg.appearance.wallpaper.clone()
             } else {
@@ -153,6 +173,7 @@ impl Settings {
     }
 
     fn open(&mut self, page: Page) {
+        let leaving = self.page;
         self.page = page;
         self.message = None;
         self.scroll = 0.0;
@@ -172,6 +193,7 @@ impl Settings {
             }
             _ => {}
         }
+        self.page_changed(leaving);
     }
 
     fn say(&mut self, text: impl Into<String>, ok: bool) {
@@ -1034,6 +1056,7 @@ impl Settings {
     /// Example hardware for screenshots taken outside a desktop session.
     fn demo(&mut self) {
         use ferrite_config::OutputInfo;
+        self.demo_extra();
         if self.outputs.outputs.is_empty() {
             let modes: Vec<String> = ["2560x1440@60", "1920x1080@60", "1600x900@60", "1280x720@60"]
                 .iter()
@@ -1145,11 +1168,27 @@ impl App for Settings {
         let content = Rect::new(cx, top, cw, 10_000.0);
         let end = ui.scope(content, |ui| {
             match self.page {
-                Page::Appearance => self.appearance(ui),
-                Page::Displays => self.displays(ui),
+                Page::Appearance => {
+                    self.appearance(ui);
+                    self.windows_section(ui);
+                }
+                Page::Displays => {
+                    self.displays(ui);
+                    self.displays_extras(ui);
+                }
+                Page::Sound => self.sound(ui),
+                Page::Power => self.power(ui),
+                Page::Network => {
+                    self.network(ui);
+                    self.network_extras(ui);
+                }
+                Page::Bluetooth => self.bluetooth(ui),
+                Page::Printers => self.printers(ui),
                 Page::Input => self.input(ui),
-                Page::Network => self.network(ui),
+                Page::Shortcuts => self.shortcuts(ui),
                 Page::Notifications => self.notifications(ui),
+                Page::Accessibility => self.accessibility(ui),
+                Page::Users => self.users(ui),
                 Page::Time => self.time(ui),
                 Page::About => self.about_page(ui),
             }
@@ -1201,7 +1240,7 @@ impl App for Settings {
     }
 
     fn poll(&mut self) -> bool {
-        let mut changed = false;
+        let mut changed = self.poll_extra();
         if let Some((_, _, at)) = &self.message
             && at.elapsed() > MESSAGE_TIME
         {
@@ -1264,7 +1303,8 @@ impl App for Settings {
     }
 
     fn theme(&self) -> Option<Theme> {
-        Some(Theme::with_accent(self.cfg.accent()))
+        let a = &self.cfg.accessibility;
+        Some(Theme::for_settings(self.cfg.accent(), a.high_contrast, a.large_text))
     }
 }
 
@@ -1277,7 +1317,10 @@ fn main() {
             "--screenshot" => screenshot = args.next(),
             "-h" | "--help" => {
                 println!("usage: ferrite-settings [PAGE] [--screenshot DIR]");
-                println!("pages: appearance displays input network notifications time about");
+                println!(
+                    "pages: {}",
+                    PAGES.iter().map(|p| p.2).collect::<Vec<_>>().join(" ")
+                );
                 return;
             }
             other => {

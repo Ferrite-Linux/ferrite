@@ -918,6 +918,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "ferrite-config",
+ "ferrite-sys",
  "ferrite-ui",
  "png 0.17.16",
  "smithay",
@@ -1013,12 +1014,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrite-scan"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "ferrite-desktop",
+ "ferrite-ui",
+ "image",
+]
+
+[[package]]
 name = "ferrite-settings"
 version = "0.1.0"
 dependencies = [
  "ferrite-config",
+ "ferrite-sys",
  "ferrite-ui",
  "serde_json",
+]
+
+[[package]]
+name = "ferrite-sys"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "serde",
+ "toml",
+ "zbus",
 ]
 
 [[package]]
@@ -1033,6 +1055,7 @@ dependencies = [
 name = "ferrite-text"
 version = "0.1.0"
 dependencies = [
+ "ferrite-desktop",
  "ferrite-ui",
 ]
 
@@ -1041,6 +1064,7 @@ name = "ferrite-ui"
 version = "0.1.0"
 dependencies = [
  "cosmic-text",
+ "ferrite-config",
  "resvg",
  "smithay-client-toolkit",
  "tiny-skia",

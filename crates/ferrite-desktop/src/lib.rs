@@ -2,6 +2,7 @@
 //! file types, which app opens what, launching, and the Trash.
 
 pub mod apps;
+pub mod print;
 pub mod trash;
 
 use std::path::{Path, PathBuf};

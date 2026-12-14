@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Scanner
+GenericName=Document Scanner
+Comment=Scan documents and photos
+Exec=ferrite-scan
+Icon=ferrite-scan
+Categories=Graphics;Scanning;Office;
+StartupWMClass=org.ferrite.Scanner
+Terminal=false

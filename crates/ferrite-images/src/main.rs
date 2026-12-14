@@ -43,6 +43,7 @@ struct Viewer {
     picker: Option<FilePicker>,
     confirm_save: bool,
     message: Option<(String, bool, Instant)>,
+    printing: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
 }
 
 fn is_image(p: &Path) -> bool {
@@ -94,6 +95,7 @@ impl Viewer {
             picker: None,
             confirm_save: false,
             message: None,
+            printing: None,
         };
         if let Some(p) = path {
             v.open(&p);
@@ -136,6 +138,13 @@ impl Viewer {
     fn ask_save(&mut self) -> bool {
         self.confirm_save = true;
         false
+    }
+
+    fn print(&mut self) {
+        if let Some(p) = self.current() {
+            self.printing = Some(ferrite_desktop::print::print_file(p));
+            self.say("Printing…", false);
+        }
     }
 
     fn say(&mut self, m: impl Into<String>, err: bool) {
@@ -241,6 +250,14 @@ impl App for Viewer {
                 }
             }
             self.loading = None;
+            redraw = true;
+        }
+        if let Some(r) = self.printing.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.printing = None;
+            match r {
+                Ok(m) => self.say(m, false),
+                Err(e) => self.say(e, true),
+            }
             redraw = true;
         }
         if self.message.as_ref().is_some_and(|m| m.2.elapsed().as_secs() >= 3) {
@@ -376,6 +393,9 @@ impl App for Viewer {
                 ui.mem.clipboard_out = Some(Clip::Files { paths: vec![p.to_path_buf()], cut: false });
                 self.say("Copied", false);
             }
+            if ui.input.ctrl('p') {
+                self.print();
+            }
             if ui.input.ctrl('s') && self.turns != 0 {
                 self.save_rotation();
             }
@@ -506,7 +526,8 @@ impl App for Viewer {
             let items = vec![
                 MenuItem::new("Open with…").glyph(Glyph::ArrowRight),
                 MenuItem::new("Show in Files").glyph(Glyph::Folder),
-                MenuItem::new("Copy").glyph(Glyph::Copy).shortcut("Ctrl+C").separator(),
+                MenuItem::new("Copy").glyph(Glyph::Copy).shortcut("Ctrl+C"),
+                MenuItem::new("Print").glyph(Glyph::Printer).shortcut("Ctrl+P").separator(),
                 MenuItem::new("Rotate right").glyph(Glyph::RotateRight).shortcut("R"),
                 MenuItem::new("Save rotation").glyph(Glyph::Save).shortcut("Ctrl+S").enabled(self.turns != 0),
                 MenuItem::new("Move to Trash").glyph(Glyph::Trash).shortcut("Delete").danger().separator(),
@@ -528,8 +549,9 @@ impl App for Viewer {
                         ui.mem.clipboard_out = Some(Clip::Files { paths: vec![p.to_path_buf()], cut: false });
                     }
                 }
-                Some(3) => self.turns = (self.turns + 1) % 4,
-                Some(4) => self.save_rotation(),
+                Some(3) => self.print(),
+                Some(4) => self.turns = (self.turns + 1) % 4,
+                Some(5) => self.save_rotation(),
                 Some(_) => self.trash(),
                 None => {}
             }

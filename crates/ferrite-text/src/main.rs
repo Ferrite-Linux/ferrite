@@ -72,6 +72,7 @@ struct Editor {
     pending: Option<Pending>,
     style: EditorStyle,
     message: Option<(String, bool, Instant)>,
+    printing: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
     exit: bool,
 }
 
@@ -107,6 +108,7 @@ impl Editor {
             pending: None,
             style: EditorStyle::default(),
             message: None,
+            printing: None,
             exit: false,
         };
         for f in files {
@@ -116,6 +118,20 @@ impl Editor {
             e.new_doc();
         }
         e
+    }
+
+    /// Print what's in the tab now (saved or not), as plain text.
+    fn print(&mut self) {
+        let d = &self.docs[self.cur];
+        let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        let file = dir.join(format!("ferrite-print-{}.txt", std::process::id()));
+        match std::fs::write(&file, d.edit.text()) {
+            Ok(()) => {
+                self.printing = Some(ferrite_desktop::print::print_file(&file));
+                self.say("Printing…", false);
+            }
+            Err(e) => self.say(format!("Couldn't print: {e}"), true),
+        }
     }
 
     fn say(&mut self, msg: impl Into<String>, error: bool) {
@@ -237,6 +253,14 @@ impl App for Editor {
     }
 
     fn poll(&mut self) -> bool {
+        if let Some(r) = self.printing.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.printing = None;
+            match r {
+                Ok(m) => self.say(m, false),
+                Err(e) => self.say(e, true),
+            }
+            return true;
+        }
         if self.message.as_ref().is_some_and(|m| m.2.elapsed().as_secs() >= 3) {
             self.message = None;
             return true;
@@ -255,6 +279,9 @@ impl App for Editor {
             let shift = ui.input.mods.shift;
             if c('n') {
                 self.new_doc();
+            }
+            if c('p') {
+                self.print();
             }
             if c('o') {
                 let dir = self.docs[self.cur].path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf));
@@ -482,6 +509,7 @@ impl App for Editor {
             let items = vec![
                 MenuItem::new("New window").shortcut(""),
                 MenuItem::new("Save as…").glyph(Glyph::Save).shortcut("Shift+Ctrl+S"),
+                MenuItem::new("Print").glyph(Glyph::Printer).shortcut("Ctrl+P"),
                 MenuItem::new("Find and replace").glyph(Glyph::Search).shortcut("Ctrl+H").separator(),
                 MenuItem::new("Go to line…").shortcut("Ctrl+G"),
                 MenuItem::new(if self.style.line_numbers { "Hide line numbers" } else { "Show line numbers" }).separator(),
@@ -494,15 +522,16 @@ impl App for Editor {
                     let _ = std::process::Command::new(std::env::current_exe().unwrap_or_else(|_| "ferrite-text".into())).spawn();
                 }
                 Some(1) => self.save_as(self.cur, None),
-                Some(2) => {
+                Some(2) => self.print(),
+                Some(3) => {
                     self.find_open = true;
                     self.replace_open = true;
                     self.focus_find = true;
                 }
-                Some(3) => self.pending = Some(Pending::GoToLine { value: String::new(), first: true }),
-                Some(4) => self.style.line_numbers = !self.style.line_numbers,
-                Some(5) => self.style.font_size = (self.style.font_size + 1.0).min(32.0),
-                Some(6) => self.style.font_size = (self.style.font_size - 1.0).max(9.0),
+                Some(4) => self.pending = Some(Pending::GoToLine { value: String::new(), first: true }),
+                Some(5) => self.style.line_numbers = !self.style.line_numbers,
+                Some(6) => self.style.font_size = (self.style.font_size + 1.0).min(32.0),
+                Some(7) => self.style.font_size = (self.style.font_size - 1.0).max(9.0),
                 Some(_) => self.close(self.cur, false),
                 None => {}
             }

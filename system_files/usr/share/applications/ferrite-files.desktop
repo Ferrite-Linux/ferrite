@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+GenericName=File Manager
+Comment=Browse and organise your files
+Exec=ferrite-files %U
+Icon=ferrite-files
+Categories=System;FileManager;Utility;
+StartupWMClass=org.ferrite.Files
+Terminal=false
+MimeType=inode/directory;

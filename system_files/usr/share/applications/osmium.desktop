@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Osmium
+GenericName=Software
+Comment=Install and update apps from Fedora and Flathub
+Exec=osmium
+Icon=osmium
+Categories=System;PackageManager;
+StartupWMClass=org.ferrite.Osmium
+Terminal=false

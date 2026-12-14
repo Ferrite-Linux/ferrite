@@ -1,0 +1,16 @@
+[package]
+name = "ferrite-sys"
+description = "Talking to the system services the desktop uses: sound, power, network, Bluetooth, accounts, printers and drives"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ferrite-admin"
+path = "src/bin/admin.rs"
+
+[dependencies]
+zbus = "5"
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"
+libloading = "0.8"

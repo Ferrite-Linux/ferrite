@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Text Editor
+GenericName=Text Editor
+Comment=Write notes, code and plain text
+Exec=ferrite-text %F
+Icon=ferrite-text
+Categories=Utility;TextEditor;Development;
+StartupWMClass=org.ferrite.TextEditor
+Terminal=false
+MimeType=text/plain;text/markdown;text/x-csrc;text/x-chdr;text/x-c++src;text/x-python;text/x-rust;text/x-shellscript;text/css;text/html;text/xml;text/csv;application/json;application/toml;application/x-yaml;application/xml;

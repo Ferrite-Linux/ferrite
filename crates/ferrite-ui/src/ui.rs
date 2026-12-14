@@ -145,6 +145,8 @@ pub struct UiMemory {
     active: Option<Id>,
     /// Widget with keyboard focus.
     pub focus: Option<Id>,
+    /// What focusable widgets are called, for the screen reader.
+    pub labels: std::collections::HashMap<Id, String>,
     /// Focusable widgets in this frame's order, for Tab.
     focus_order: Vec<Id>,
     prev_focus_order: Vec<Id>,
@@ -233,7 +235,9 @@ impl<'a, 'p> Ui<'a, 'p> {
         mem: &'a mut UiMemory,
         theme: &'a Theme,
     ) -> Self {
-        let area = Rect::new(0.0, 0.0, pix.width() as f32, pix.height() as f32);
+        text.size_scale = theme.text_scale;
+        let (lw, lh) = crate::canvas::logical_size(pix);
+        let area = Rect::new(0.0, 0.0, lw, lh);
         mem.prev_focus_order = std::mem::take(&mut mem.focus_order);
         mem.animating = false;
         mem.overlay_prev = std::mem::take(&mut mem.overlay_now);
@@ -990,6 +994,11 @@ impl<'a, 'p> Ui<'a, 'p> {
         let t = self.theme;
         let wid = self.wid(key);
         self.mem.focus_order.push(wid);
+        self.mem.labels.entry(wid).or_insert_with(|| {
+            let name = key.split("##").next().unwrap_or(key);
+            let name = if name.is_empty() { placeholder } else { name };
+            format!("{name}, {}", if secret { "password field" } else { "text field" })
+        });
         let hovered = self.hovered(r);
         if self.input.pressed && hovered {
             self.mem.focus = Some(wid);

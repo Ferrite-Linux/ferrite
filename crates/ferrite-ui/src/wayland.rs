@@ -100,6 +100,35 @@ struct State {
     text: TextEngine,
     theme: Theme,
     pixels: Vec<u8>,
+    /// Buffer scale the compositor asked for (2 on HiDPI screens).
+    scale: i32,
+    /// Desktop settings, checked now and then for theme changes.
+    desktop: ferrite_config::Config,
+    desktop_stamp: Option<std::time::SystemTime>,
+    desktop_check: Instant,
+    /// The focused widget last read out.
+    spoken: Option<crate::ui::Id>,
+}
+
+/// The theme the desktop settings ask for.
+pub fn desktop_theme(cfg: &ferrite_config::Config) -> Theme {
+    let a = &cfg.accessibility;
+    Theme::for_settings(cfg.accent(), a.high_contrast, a.large_text)
+}
+
+/// Read `text` aloud (screen reader), dropping anything still being read.
+pub fn speak(text: &str) {
+    let _ = std::process::Command::new("spd-say")
+        .args(["--cancel", "-N", "ferrite", "-e"])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .and_then(|mut c| {
+            if let Some(mut i) = c.stdin.take() {
+                i.write_all(text.as_bytes())?;
+            }
+            std::thread::spawn(move || c.wait());
+            Ok(())
+        });
 }
 
 pub fn run(app: Box<dyn App>, options: WindowOptions) -> Result<(), Box<dyn std::error::Error>> {
@@ -176,14 +205,28 @@ pub fn run(app: Box<dyn App>, options: WindowOptions) -> Result<(), Box<dyn std:
         input: Input::default(),
         mem: UiMemory::default(),
         text: TextEngine::new(),
-        theme: Theme::default(),
+        theme: desktop_theme(&ferrite_config::Config::load()),
         pixels: Vec::new(),
+        scale: 1,
+        desktop: ferrite_config::Config::load(),
+        desktop_stamp: ferrite_config::Config::stamp(),
+        desktop_check: Instant::now(),
+        spoken: None,
     };
 
     while !state.exit {
         event_loop.dispatch(Duration::from_millis(16), &mut state)?;
         if state.app.should_exit() {
             break;
+        }
+        if state.desktop_check.elapsed() >= Duration::from_secs(1) {
+            state.desktop_check = Instant::now();
+            let stamp = ferrite_config::Config::stamp();
+            if stamp != state.desktop_stamp {
+                state.desktop_stamp = stamp;
+                state.desktop = ferrite_config::Config::load();
+                state.dirty = true;
+            }
         }
         if state.configured && state.dirty && !state.frame_pending {
             state.draw(&qh);
@@ -194,9 +237,12 @@ pub fn run(app: Box<dyn App>, options: WindowOptions) -> Result<(), Box<dyn std:
 
 impl State {
     fn draw(&mut self, qh: &QueueHandle<Self>) {
-        let (w, h) = (self.width, self.height);
+        let k = self.scale.max(1) as u32;
+        let (w, h) = (self.width * k, self.height * k);
         let stride = w as i32 * 4;
         self.pixels.resize((w * h * 4) as usize, 0);
+        crate::canvas::set_scale(k as f32);
+        self.theme = desktop_theme(&self.desktop);
         // Immediate mode: a frame that handles input may change state (a page,
         // a selection) after drawing it. Lay out once more with the events
         // consumed so what we show matches the new state.
@@ -216,6 +262,9 @@ impl State {
         );
         self.input.end_frame();
         if had_events {
+            if let Some(t) = self.app.theme() {
+                self.theme = t;
+            }
             draw_frame(
                 self.app.as_mut(),
                 &mut self.pixels,
@@ -228,6 +277,12 @@ impl State {
             );
         }
         self.dirty = false;
+        if self.desktop.accessibility.screen_reader && self.mem.focus != self.spoken {
+            self.spoken = self.mem.focus;
+            if let Some(label) = self.mem.focus.and_then(|f| self.mem.labels.get(&f)) {
+                speak(label);
+            }
+        }
         if let Some(t) = self.app.title()
             && t != self.title
         {
@@ -285,6 +340,7 @@ impl State {
             *dst = [src[2], src[1], src[0], src[3]];
         }
         let surface = self.window.wl_surface();
+        surface.set_buffer_scale(k as i32);
         surface.damage_buffer(0, 0, w as i32, h as i32);
         surface.frame(qh, FrameCallbackData(surface.clone()));
         buffer.attach_to(surface).expect("attach buffer");
@@ -299,8 +355,13 @@ impl CompositorHandler for State {
         _: &Connection,
         _: &QueueHandle<Self>,
         _: &wl_surface::WlSurface,
-        _: i32,
+        factor: i32,
     ) {
+        if factor != self.scale && factor >= 1 {
+            self.scale = factor;
+            self.buffer = None;
+            self.dirty = true;
+        }
     }
     fn transform_changed(
         &mut self,

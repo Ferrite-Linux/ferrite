@@ -166,9 +166,48 @@ pub struct Theme {
     pub heading: f32,
     pub title: f32,
     pub spacing: f32,
+    /// Every text size is multiplied by this (1.0, or 1.2 for large text).
+    pub text_scale: f32,
 }
 
 impl Theme {
+    /// The theme for the desktop settings: accent, high contrast, large text.
+    pub fn for_settings(accent: u32, high_contrast: bool, large_text: bool) -> Self {
+        let mut t = if high_contrast { Self::high_contrast(accent) } else { Self::with_accent(accent) };
+        if large_text {
+            t.text_scale = 1.2;
+        }
+        t
+    }
+
+    /// Black and white with strong outlines, for low vision.
+    pub fn high_contrast(accent: u32) -> Self {
+        let base = Self::default();
+        let a = Color::hex(accent).mix(Color::hex(0xffffff), 0.25);
+        Self {
+            bg: Color::hex(0x000000),
+            chrome: Color::hex(0x000000),
+            surface: Color::hex(0x0d0d0d),
+            surface_hover: Color::hex(0x303030),
+            surface_active: Color::hex(0x404040),
+            field: Color::hex(0x000000),
+            border: Color::hex(0xffffff),
+            separator: Color::hex(0xbdbdbd),
+            text: Color::hex(0xffffff),
+            text_dim: Color::hex(0xf0f0f0),
+            text_faint: Color::hex(0xd0d0d0),
+            accent: a,
+            accent_hover: a.mix(Color::hex(0xffffff), 0.2),
+            accent_subtle: Color::hex(0x000000).mix(a, 0.45),
+            on_accent: Color::hex(0x000000),
+            danger: Color::hex(0xff6b6b),
+            danger_hover: Color::hex(0xff8f8f),
+            success: Color::hex(0x7ee787),
+            warning: Color::hex(0xffd75e),
+            ..base
+        }
+    }
+
     /// The default theme with another accent colour.
     pub fn with_accent(accent: u32) -> Self {
         let base = Self::default();
@@ -212,6 +251,7 @@ impl Default for Theme {
             heading: text::TITLE3,
             title: text::TITLE1,
             spacing: space::M,
+            text_scale: 1.0,
         }
     }
 }

@@ -228,7 +228,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     pub fn file_picker(&mut self, p: &mut FilePicker) -> Picked {
         let t = self.theme;
         let mut result = Picked::Nothing;
-        let (ww, wh) = (self.pix.width() as f32, self.pix.height() as f32);
+        let (ww, wh) = crate::canvas::logical_size(self.pix);
         let w = (ww - 80.0).clamp(360.0, 820.0);
         let h = (wh - 80.0).clamp(300.0, 560.0);
         self.dialog(w, h, |ui, r| {

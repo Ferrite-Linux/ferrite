@@ -16,6 +16,13 @@ pub struct Config {
     pub input: InputConfig,
     pub lock: Lock,
     pub notifications: Notifications,
+    pub night_light: NightLight,
+    pub launcher: Launcher,
+    pub accessibility: Accessibility,
+    pub windows: Windows,
+    /// Keyboard shortcuts: action name (see [`SHORTCUTS`]) → keys such as
+    /// "Super+Return". Missing actions use their default keys.
+    pub shortcuts: BTreeMap<String, String>,
     /// Per display, by connector name (e.g. "Virtual-1", "HDMI-A-1").
     pub displays: BTreeMap<String, Display>,
 }
@@ -96,6 +103,134 @@ pub struct Display {
     pub order: i32,
     /// The panel lives on the primary display.
     pub primary: bool,
+    /// Scale: 1.0, 1.25, 1.5, 1.75, 2.0…
+    pub scale: f64,
+    /// Rotation in degrees clockwise: 0, 90, 180 or 270.
+    pub rotation: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NightLight {
+    pub enabled: bool,
+    /// Colour temperature in kelvin; lower is warmer.
+    pub temperature: u32,
+    /// Turn on from sunset to sunrise by itself (approximated as `from`..`to`).
+    pub scheduled: bool,
+    /// "HH:MM".
+    pub from: String,
+    pub to: String,
+}
+
+impl Default for NightLight {
+    fn default() -> Self {
+        Self { enabled: false, temperature: 4000, scheduled: false, from: "20:00".into(), to: "07:00".into() }
+    }
+}
+
+impl NightLight {
+    /// Is it on now (`minutes` since midnight)?
+    pub fn active_at(&self, minutes: u32) -> bool {
+        if !self.scheduled {
+            return self.enabled;
+        }
+        let parse = |s: &str| {
+            let (h, m) = s.split_once(':')?;
+            Some(h.trim().parse::<u32>().ok()? * 60 + m.trim().parse::<u32>().ok()?)
+        };
+        let (Some(a), Some(b)) = (parse(&self.from), parse(&self.to)) else { return self.enabled };
+        if a <= b { (a..b).contains(&minutes) } else { minutes >= a || minutes < b }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Launcher {
+    /// Desktop file ids (without `.desktop`) pinned in the launcher.
+    pub favorites: Vec<String>,
+}
+
+impl Default for Launcher {
+    fn default() -> Self {
+        Self {
+            favorites: ["ferrite-files", "ferrite-text", "osmium", "ferrite-settings", "Alacritty"].map(String::from).to_vec(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Accessibility {
+    pub high_contrast: bool,
+    /// Text a size bigger everywhere.
+    pub large_text: bool,
+    /// Read out focused things and notifications (speech-dispatcher).
+    pub screen_reader: bool,
+    /// Magnify around the pointer; 1.0 = off. Super+Alt+= / - change it.
+    pub zoom: f64,
+    /// Modifier keys stay pressed until the next key.
+    pub sticky_keys: bool,
+    /// No window animations.
+    pub reduce_motion: bool,
+    /// Pointer size: 1.0 normal, 1.5, 2.0.
+    pub cursor_size: f64,
+}
+
+impl Default for Accessibility {
+    fn default() -> Self {
+        Self { high_contrast: false, large_text: false, screen_reader: false, zoom: 1.0, sticky_keys: false, reduce_motion: false, cursor_size: 1.0 }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Windows {
+    pub workspaces: u32,
+    /// Drag a window to a screen edge to fill half of it (top: maximize).
+    pub edge_snapping: bool,
+    pub animations: bool,
+}
+
+impl Default for Windows {
+    fn default() -> Self {
+        Self { workspaces: 4, edge_snapping: true, animations: true }
+    }
+}
+
+/// Shortcut actions: (name, label, default keys).
+pub const SHORTCUTS: &[(&str, &str, &str)] = &[
+    ("launcher", "Open the launcher", "Super"),
+    ("terminal", "Open a terminal", "Super+Return"),
+    ("files", "Open Files", "Super+E"),
+    ("settings", "Open Settings", "Super+I"),
+    ("overview", "Show all windows", "Super+Tab"),
+    ("close", "Close the window", "Super+Q"),
+    ("maximize", "Maximize or restore", "Super+Up"),
+    ("minimize", "Minimize", "Super+H"),
+    ("snap-left", "Fill the left half", "Super+Left"),
+    ("snap-right", "Fill the right half", "Super+Right"),
+    ("cycle", "Switch windows", "Alt+Tab"),
+    ("lock", "Lock the screen", "Super+L"),
+    ("screenshot", "Screenshot of the screen", "Print"),
+    ("screenshot-area", "Screenshot of an area", "Shift+Print"),
+    ("workspace-next", "Next workspace", "Super+Page_Down"),
+    ("workspace-prev", "Previous workspace", "Super+Page_Up"),
+    ("move-next", "Move window to next workspace", "Super+Shift+Page_Down"),
+    ("move-prev", "Move window to previous workspace", "Super+Shift+Page_Up"),
+    ("zoom-in", "Zoom in", "Super+Alt+equal"),
+    ("zoom-out", "Zoom out", "Super+Alt+minus"),
+    ("screen-reader", "Turn the screen reader on or off", "Super+Alt+S"),
+];
+
+impl Config {
+    /// The keys for a shortcut action, the user's or the default.
+    pub fn shortcut(&self, action: &str) -> String {
+        self.shortcuts
+            .get(action)
+            .cloned()
+            .or_else(|| SHORTCUTS.iter().find(|s| s.0 == action).map(|s| s.2.to_string()))
+            .unwrap_or_default()
+    }
 }
 
 impl Default for Display {
@@ -105,6 +240,8 @@ impl Default for Display {
             mode: String::new(),
             order: 0,
             primary: false,
+            scale: 1.0,
+            rotation: 0,
         }
     }
 }

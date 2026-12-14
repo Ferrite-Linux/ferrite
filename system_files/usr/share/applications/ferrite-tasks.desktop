@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Task Manager
+GenericName=System Monitor
+Comment=See what's running and how busy the computer is
+Exec=ferrite-tasks
+Icon=ferrite-tasks
+Categories=System;Monitor;
+StartupWMClass=org.ferrite.TaskManager
+Terminal=false

@@ -34,6 +34,11 @@ crates/                    Ferrite's Rust code (one Cargo workspace)
   ferrite-greeter/           login screen
   ferrite-settings/          Settings app
   ferrite-config/            desktop settings file shared by the compositor and Settings
+  ferrite-sys/               sound, power, network, Bluetooth, accounts, printers, drives
+                             (shared by the compositor and Settings), and ferrite-admin
+  ferrite-desktop/           .desktop files, default apps, Trash, printing (for the apps)
+  ferrite-files/ -text/ -calc/ -images/ -docs/ -media/ -archives/ -tasks/ -disks/ -scan/
+                             the everyday apps; osmium/ is the software centre
   ferrite-ui/                Ferrite's own GUI toolkit
   ferrite-comp/              Wayland compositor (Smithay)
   ferrite-installer/         graphical installer
@@ -120,19 +125,45 @@ Ferrite's own Rust code on `ferrite-ui`; no GTK, no Qt:
   greeter running in a kiosk `ferrite-comp`. Lists the accounts on the machine,
   plus Restart and Shut down.
 - **Desktop**: `ferrite-comp --desktop`. The compositor draws the shell itself:
-  wallpaper, a bottom panel (launcher button, one button per window, clock, power
-  menu with Log out / Restart / Shut down), an app launcher with search (it lists
-  every installed `.desktop` app, Flatpaks included) and titlebars for windows
-  (server-side decorations: drag to move, double-click or the button to maximize,
-  minimize, close, drag the edges to resize). The power menu also has Settings
-  and Lock.
-- **Settings**: `ferrite-settings`. Appearance (accent colour, wallpaper or your
-  own PNG), Displays (on/off, resolution, primary, arrangement), Keyboard & mouse
-  (layout, pointer speed, natural scrolling, tap to click), Network (status, Wi-Fi
-  with NetworkManager), Notifications & lock (do not disturb, idle lock time),
-  Date & time (time zone, automatic time, 24-hour clock), About. Changes are saved
-  to `~/.config/ferrite/desktop.toml`; the compositor notices and applies them at
-  once.
+  wallpaper, a bottom panel (launcher, workspace dots, all-windows button, one
+  button per window, tray icons, the status area, clock, power menu with Suspend /
+  Log out / Restart / Shut down), an app launcher with search, favourites and
+  recent files (it lists every installed `.desktop` app, Flatpaks included) and
+  titlebars for windows (drag to move, double-click or the button to maximize,
+  minimize, close, drag the edges to resize).
+- **Workspaces and windows**: 4 workspaces by default (Super+Page Up/Down, Super+1…9;
+  add Shift to take the window along). Drag a window to the left or right edge to
+  fill that half, to the top to maximize. Super+Tab shows every window of the
+  workspace, scaled down, to pick one. Windows fade in when they open (off with
+  Reduce motion).
+- **Status area and quick settings**: the panel shows Wi-Fi, Bluetooth, volume and
+  battery; click for quick settings (volume and brightness sliders; Wi-Fi,
+  Bluetooth, do not disturb, night light, power mode and airplane mode tiles; the
+  battery; Settings and Lock). The clock opens a calendar with notification history
+  and do not disturb. Apps' tray icons (StatusNotifierItem) sit beside it, with
+  their menus.
+- **Keys**: volume, mute, microphone, brightness and media keys work everywhere (also
+  on the lock screen) and show an on-screen level. Every desktop shortcut can be
+  changed in Settings → Shortcuts.
+- **Hardware**: sound through PipeWire; Bluetooth pairing (with code confirmation);
+  printers (CUPS, most network printers need no driver) and scanners (SANE,
+  driverless network scanners); USB drives mount when plugged in, with a
+  notification to open or eject them; low-battery warnings; closing the lid
+  suspends; night light (warmer colours, on a schedule); per-display scale (100–200%)
+  and rotation; the captive-portal sign-in page opens by itself on hotel Wi-Fi.
+- **Settings**: `ferrite-settings`. Appearance (accent colour, wallpaper, workspaces,
+  edge snapping, animations), Displays (on/off, resolution, primary, arrangement,
+  scale, rotation, night light), Sound (output and input devices, volume, mute),
+  Power (battery, brightness, power mode), Network (Wi-Fi, VPNs from WireGuard or
+  OpenVPN files, hotspot, proxy), Bluetooth, Printers & scanners, Keyboard & mouse,
+  Shortcuts, Notifications & lock, Accessibility (high contrast, large text, pointer
+  size, zoom, screen reader, sticky keys, reduce motion), Users (add, change and
+  delete accounts; parental controls: daily screen time, allowed apps, installing
+  software), Date & time, About. Changes are saved to
+  `~/.config/ferrite/desktop.toml`; the compositor notices and applies them at once.
+- **Apps**: Files, Text Editor, Calculator, Images, Documents (PDF), Media (libmpv),
+  Archives, Task Manager, Disks, Scanner, and Osmium, the software centre (Fedora
+  packages and Flathub). Images, Documents and Text can print (Ctrl+P).
 - **Multiple monitors**: every connected display is used, side by side; plug and
   unplug while running. The panel sits on the primary display.
 - **X11 apps**: run through Xwayland (started with the desktop), with titlebars,
@@ -155,17 +186,36 @@ Ferrite's own Rust code on `ferrite-ui`; no GTK, no Qt:
 |---|---|
 | Super | Open/close the launcher (type to search, Enter to start) |
 | Super+Enter | Terminal |
+| Super+E / Super+I | Files / Settings |
+| Super+Tab | Show all windows |
 | Super+Q, Alt+F4 | Close the window |
-| Super+Up / Super+Down | Maximize / minimize |
+| Super+Up / Super+H | Maximize / minimize |
+| Super+Left / Super+Right | Fill the left / right half |
+| Super+Page Up / Page Down | Previous / next workspace (Shift: take the window) |
+| Super+1 … 9 | Go to workspace |
 | Super+L | Lock the screen |
 | Alt+Tab | Next window |
+| Print / Shift+Print | Screenshot / of an area |
+| Super+Alt+= / Super+Alt+- | Zoom in / out |
+| Super+Alt+S | Screen reader on/off |
 | Super+drag | Move a window from anywhere |
 | Ctrl+Alt+Backspace | Log out |
 
+Most of these can be changed in Settings → Shortcuts.
+
 Logs: `journalctl -t ferrite-desktop` (your session) and `-t ferrite-greeter`.
 
-Not there yet: per-display scaling (HiDPI), copy and paste between X11 and Wayland
-apps, a file manager, a polkit agent (password prompts for admin actions).
+Admin actions (installing software, accounts, drives, printers) are allowed without
+a password for administrators (group `wheel`) at the computer:
+`/usr/share/polkit-1/rules.d/50-ferrite.rules`.
+
+Not there yet: copy and paste between X11 and Wayland apps, a polkit agent (password
+prompts for admin actions), touchscreen and tablet gestures. The screen reader is a
+simple one built into the desktop (speech-dispatcher): it reads notifications and the
+focused field in Ferrite's own apps, not other apps (Orca can be installed for that).
+Parental controls are a soft limit: they stop the launcher from starting other apps
+and end sessions past the daily time, but a determined child with a terminal can
+still start programs directly.
 
 ## Installing software
 
@@ -185,8 +235,8 @@ dnf search / info / ...     # passed straight to dnf5
 dnf install --transient X   # dnf5's own temporary overlay, gone after reboot
 ```
 
-Desktop apps that ship as Flatpaks also work (`flatpak` isn't installed by default:
-`sudo dnf install flatpak`). For a change everyone should get, add the package to
+Desktop apps that ship as Flatpaks also work: Osmium installs them from Flathub
+(per user), or use `flatpak` yourself. For a change everyone should get, add the package to
 the `Containerfile` instead.
 
 ## GUI: compositor, toolkit, installer
@@ -242,4 +292,7 @@ and other tools rely on it). Ferrite's own version is `FERRITE_VERSION` and `PRE
 - [x] Ferrite DE: login screen, panel, launcher, titlebars, move/resize/maximize/minimize
 - [x] Compositor: hotplug + multi-monitor, keyboard layouts, XWayland
 - [x] Settings app, notifications, screen lock (all on `ferrite-ui`)
-- [ ] HiDPI scaling, X11/Wayland clipboard, tiling, polkit agent, file manager
+- [x] HiDPI and fractional scaling, file manager and everyday apps, software centre
+- [x] Workspaces, edge snapping, overview, quick settings, tray, calendar
+- [x] Sound, power, Bluetooth, printing, scanning, accounts, accessibility
+- [ ] X11/Wayland clipboard, tiling, polkit agent, touch gestures

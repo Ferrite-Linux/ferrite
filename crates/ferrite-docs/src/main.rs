@@ -112,11 +112,22 @@ struct Docs {
     jump: Option<usize>,
     page_field: Option<String>,
     message: Option<(String, Instant)>,
+    /// The message is good news (not an error).
+    message_ok: bool,
+    printing: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
 }
 
 impl Docs {
+    fn print(&mut self) {
+        if let Some(d) = &self.doc {
+            self.printing = Some(ferrite_desktop::print::print_file(&d.path));
+            self.message_ok = true;
+            self.message = Some(("Printing…".into(), Instant::now()));
+        }
+    }
+
     fn new(path: Option<PathBuf>) -> Self {
-        let mut d = Self { doc: None, zoom: Zoom::FitWidth, picker: None, jump: None, page_field: None, message: None };
+        let mut d = Self { doc: None, zoom: Zoom::FitWidth, picker: None, jump: None, page_field: None, message: None, message_ok: false, printing: None };
         if let Some(p) = path {
             d.open(&p);
         }
@@ -186,6 +197,12 @@ impl App for Docs {
                 }
                 redraw = true;
             }
+        }
+        if let Some(r) = self.printing.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.printing = None;
+            self.message_ok = r.is_ok();
+            self.message = Some((r.unwrap_or_else(|e| e), Instant::now()));
+            redraw = true;
         }
         if self.message.as_ref().is_some_and(|m| m.1.elapsed().as_secs() >= 3) {
             self.message = None;
@@ -320,6 +337,9 @@ impl App for Docs {
             if ui.input.ctrl('0') {
                 self.set_zoom(Zoom::FitWidth, ui, view);
             }
+            if ui.input.ctrl('p') {
+                self.print();
+            }
             if ui.input.ctrl('o') {
                 self.picker = Some(FilePicker::open("Open a document", &["pdf"], self.doc.as_ref().and_then(|d| d.path.parent().map(Path::to_path_buf))));
             }
@@ -337,6 +357,9 @@ impl App for Docs {
         let ow = ui.glyph_button_width("Open");
         if ui.glyph_button("open", Glyph::FolderOpen, "Open", Rect::new(space::S, by, ow, b), true) {
             self.picker = Some(FilePicker::open("Open a document", &["pdf"], self.doc.as_ref().and_then(|d| d.path.parent().map(Path::to_path_buf)).or_else(|| Some(ferrite_ui::picker::user_dir("DOCUMENTS")))));
+        }
+        if ui.icon_button("print", Glyph::Printer, Rect::new(space::S + ow + space::S, by, b, b), false, self.doc.is_some() && self.printing.is_none()) {
+            self.print();
         }
         // Page: [<] 3 of 12 [>]
         if count > 0 {
@@ -417,7 +440,7 @@ impl App for Docs {
             }
         }
         if let Some((m, _)) = &self.message {
-            ui.banner(m, true);
+            ui.banner(m, !self.message_ok);
         }
     }
 }
