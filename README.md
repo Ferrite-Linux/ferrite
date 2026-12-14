@@ -13,7 +13,9 @@ from `quay.io/fedora/fedora-bootc`. That means:
 
 - the OS is defined in one `Containerfile`, built like any container image,
 - the same file builds both architectures,
-- installed systems update atomically from the registry (`ferrite update`) and can roll back,
+- installed systems update atomically from the registry and can roll back: every few hours
+  `ferrite-update.timer` downloads a new image in the background, and the desktop offers to
+  restart into it (it never restarts on its own; `ferrite update` does the same by hand),
 - [bootc-image-builder](https://github.com/osbuild/bootc-image-builder) turns the image
   into a qcow2 or raw disk; `iso/build-live-iso.sh` makes the installer ISO.
 

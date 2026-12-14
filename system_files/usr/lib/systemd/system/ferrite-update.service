@@ -1,0 +1,12 @@
+[Unit]
+Description=Ferrite: download the latest system image (applied at the next restart)
+Documentation=https://github.com/Ferrite-Linux/ferrite
+ConditionPathExists=/run/ostree-booted
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/ferrite auto-update
+Nice=10
+IOSchedulingClass=idle

@@ -86,8 +86,9 @@ RUN chmod -R u+rwX,go+rX-w /tmp/system_files \
 RUN sed -i "s/@FEDORA_VERSION@/${FEDORA_VERSION}/g" /usr/lib/os-release \
  && echo "ferrite" > /etc/hostname \
  && chmod 0644 /etc/profile.d/ferrite-greeting.sh \
- && systemctl enable ferrite-firstboot.service greetd.service ferrite-usage.timer \
+ && systemctl enable ferrite-firstboot.service greetd.service ferrite-usage.timer ferrite-update.timer \
        bluetooth.service cups.socket \
+ && systemctl mask bootc-fetch-apply-updates.timer \
  && systemctl set-default graphical.target
 
 # Ferrite Rust binaries. `dnf` becomes ferrite's package front end on a booted
@@ -110,4 +111,6 @@ RUN . /usr/lib/os-release && test "$ID" = ferrite && test "$VERSION_ID" = "${FED
  && fc-list | grep -q "Inter Display" \
  && test "$(stat -c %a /etc/alacritty /etc/xdg/fastfetch /usr/share/ferrite | sort -u)" = 755 \
  && test -z "$(find / /usr /usr/lib /etc -maxdepth 0 ! -perm -o+rx)" \
+ && test "$(systemctl is-enabled bootc-fetch-apply-updates.timer)" = masked \
+ && systemctl is-enabled ferrite-update.timer \
  && bootc container lint

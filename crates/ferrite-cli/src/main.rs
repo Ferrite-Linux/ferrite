@@ -46,6 +46,10 @@ enum Cmd {
     /// Create the account the installer staged (run once by ferrite-firstboot.service)
     #[command(hide = true)]
     Firstboot,
+    /// Download and stage an update without restarting, and tell the desktop
+    /// (run by ferrite-update.timer)
+    #[command(hide = true)]
+    AutoUpdate,
 }
 
 fn main() -> ExitCode {
@@ -61,7 +65,12 @@ fn main() -> ExitCode {
     match Cli::parse().command {
         Cmd::Info => info(),
         Cmd::Status => bootc(&["status"]),
-        Cmd::Update { apply } => pkg::update(apply),
+        Cmd::Update { apply } => {
+            let code = pkg::update(apply);
+            pkg::mark_staged();
+            code
+        }
+        Cmd::AutoUpdate => pkg::auto_update(),
         Cmd::Install { packages } => pkg::install(
             &packages.iter().map(String::as_str).collect::<Vec<_>>(),
             false,

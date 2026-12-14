@@ -192,6 +192,57 @@ pub fn update(apply: bool) -> ExitCode {
     }
 }
 
+/// Where the desktop looks for a staged update: the new version's name, or
+/// "new" if the image has none. In /run, so it's gone after the restart that
+/// starts the update.
+pub const UPDATE_READY: &str = "/run/ferrite/update-ready";
+
+/// The automatic update: download and stage the newest image (never
+/// restart), then leave word for the desktop.
+pub fn auto_update() -> ExitCode {
+    let code = update(false);
+    mark_staged();
+    code
+}
+
+/// Write [`UPDATE_READY`] if an update is staged, remove it if not.
+pub fn mark_staged() {
+    if !crate::is_root() {
+        return;
+    }
+    let staged = Command::new("rpm-ostree")
+        .args(["status", "--json"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| staged_version(&String::from_utf8_lossy(&o.stdout)));
+    match staged {
+        Some(v) => {
+            let _ = std::fs::create_dir_all("/run/ferrite");
+            let _ = std::fs::write(UPDATE_READY, format!("{v}\n"));
+        }
+        None => {
+            let _ = std::fs::remove_file(UPDATE_READY);
+        }
+    }
+}
+
+/// The staged deployment's version in `rpm-ostree status --json`, if any.
+fn staged_version(json: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let d = v["deployments"]
+        .as_array()?
+        .iter()
+        .find(|d| d["staged"].as_bool() == Some(true))?;
+    Some(
+        d["version"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("new")
+            .to_string(),
+    )
+}
+
 /// Drop all layered packages and removals: back to the plain Ferrite image.
 pub fn reset() -> ExitCode {
     if run_root("rpm-ostree", &["reset"]) == 0 {
@@ -239,4 +290,17 @@ fn exec(prog: &str, args: &[String]) -> ExitCode {
     let err = Command::new(prog).args(args).exec();
     eprintln!("ferrite: cannot run {prog}: {err}");
     ExitCode::FAILURE
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn staged() {
+        let j = r#"{"deployments":[{"staged":true,"version":"0.3.0"},{"booted":true,"version":"0.2.0"}]}"#;
+        assert_eq!(super::staged_version(j).as_deref(), Some("0.3.0"));
+        assert_eq!(
+            super::staged_version(r#"{"deployments":[{"booted":true}]}"#),
+            None
+        );
+    }
 }

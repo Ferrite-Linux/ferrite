@@ -1,0 +1,11 @@
+[Unit]
+Description=Ferrite: look for system updates every few hours
+
+[Timer]
+OnBootSec=20min
+OnUnitInactiveSec=6h
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
