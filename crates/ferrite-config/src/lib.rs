@@ -32,6 +32,8 @@ pub struct Config {
 pub struct Appearance {
     /// One of [`ACCENTS`] by name.
     pub accent: String,
+    /// "dark" or "light".
+    pub style: String,
     /// One of [`WALLPAPERS`] by name, or the path of a PNG file.
     pub wallpaper: String,
     pub clock_24h: bool,
@@ -42,6 +44,7 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             accent: "Rust".into(),
+            style: "dark".into(),
             wallpaper: "Ember".into(),
             clock_24h: true,
             clock_seconds: false,
@@ -306,13 +309,115 @@ pub const ACCENTS: &[(&str, u32)] = &[
     ("Rose", 0xc4507a),
 ];
 
-/// Built-in wallpapers: (name, top colour, bottom colour, glow colour).
-pub const WALLPAPERS: &[(&str, u32, u32, u32)] = &[
-    ("Ember", 0x1d1714, 0x0f0c0a, 0xd9631e),
-    ("Night", 0x121620, 0x090b10, 0x3d7fc4),
-    ("Forest", 0x131a14, 0x090d0a, 0x5f9a4e),
-    ("Dusk", 0x1c1420, 0x0d0a10, 0xc4507a),
-    ("Graphite", 0x1b1b1d, 0x0c0c0d, 0x8a8a90),
+/// A built-in wallpaper: a two-colour gradient with three soft glows of
+/// colour over it and a faint Ferrite mark.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wallpaper {
+    pub name: &'static str,
+    pub top: u32,
+    pub bottom: u32,
+    /// (x, y, radius) as fractions of the width/height, colour, strength 0..1.
+    pub glows: [(f32, f32, f32, u32, f32); 3],
+    /// Made for the light style.
+    pub light: bool,
+}
+
+const fn wp(
+    name: &'static str,
+    top: u32,
+    bottom: u32,
+    glows: [(f32, f32, f32, u32, f32); 3],
+    light: bool,
+) -> Wallpaper {
+    Wallpaper {
+        name,
+        top,
+        bottom,
+        glows,
+        light,
+    }
+}
+
+/// Built-in wallpapers. The first dark one and the first light one are the
+/// defaults of each style.
+pub const WALLPAPERS: &[Wallpaper] = &[
+    wp(
+        "Ember",
+        0x1b1220,
+        0x0f0a0c,
+        [
+            (0.86, 1.02, 0.78, 0xe0622a, 0.55),
+            (0.52, 1.10, 0.48, 0xd63c63, 0.30),
+            (0.06, -0.08, 0.60, 0x2a6f8a, 0.30),
+        ],
+        false,
+    ),
+    wp(
+        "Aurora",
+        0x0c1322,
+        0x070912,
+        [
+            (0.18, 1.05, 0.70, 0x1fb39f, 0.45),
+            (0.80, 0.95, 0.62, 0x7a52e0, 0.45),
+            (0.55, -0.15, 0.55, 0x2c74d6, 0.30),
+        ],
+        false,
+    ),
+    wp(
+        "Patina",
+        0x0e1817,
+        0x080c0c,
+        [
+            (0.12, 1.00, 0.70, 0x23a58c, 0.45),
+            (0.92, 0.90, 0.55, 0xc8743a, 0.40),
+            (0.70, -0.12, 0.50, 0x5c9e4a, 0.25),
+        ],
+        false,
+    ),
+    wp(
+        "Dusk",
+        0x1d1226,
+        0x0d0912,
+        [
+            (0.80, 1.05, 0.72, 0xd8487c, 0.50),
+            (0.20, 1.00, 0.60, 0x7a4fd6, 0.40),
+            (0.85, -0.10, 0.45, 0xe0942a, 0.25),
+        ],
+        false,
+    ),
+    wp(
+        "Graphite",
+        0x1b1b1e,
+        0x0c0c0d,
+        [
+            (0.82, 1.05, 0.75, 0x8a8a96, 0.28),
+            (0.10, -0.10, 0.55, 0x5a6070, 0.20),
+            (0.50, 0.50, 0.01, 0x000000, 0.0),
+        ],
+        false,
+    ),
+    wp(
+        "Dawn",
+        0xf8f0ea,
+        0xf2e2d8,
+        [
+            (0.88, 1.05, 0.75, 0xf2a072, 0.60),
+            (0.45, 1.15, 0.50, 0xec8fae, 0.45),
+            (0.05, -0.10, 0.65, 0x9cc6f0, 0.50),
+        ],
+        true,
+    ),
+    wp(
+        "Lagoon",
+        0xeef5f4,
+        0xe1ecef,
+        [
+            (0.15, 1.05, 0.70, 0x7fd6c6, 0.55),
+            (0.85, 0.95, 0.60, 0xb3a4f0, 0.50),
+            (0.70, -0.10, 0.50, 0xf6c58a, 0.40),
+        ],
+        true,
+    ),
 ];
 
 impl Config {
@@ -342,6 +447,25 @@ impl Config {
         let tmp = path.with_extension("toml.tmp");
         std::fs::write(&tmp, text)?;
         std::fs::rename(tmp, path)
+    }
+
+    /// The light style is on.
+    pub fn light(&self) -> bool {
+        self.appearance.style.eq_ignore_ascii_case("light")
+    }
+
+    /// The wallpaper in use, if it is a built-in one (None: a picture file).
+    pub fn wallpaper(&self) -> Option<&'static Wallpaper> {
+        let name = &self.appearance.wallpaper;
+        if name.contains('/') {
+            return None;
+        }
+        Some(
+            WALLPAPERS
+                .iter()
+                .find(|w| w.name.eq_ignore_ascii_case(name))
+                .unwrap_or(&WALLPAPERS[0]),
+        )
     }
 
     pub fn accent(&self) -> u32 {

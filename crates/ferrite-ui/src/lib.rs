@@ -22,7 +22,7 @@ pub mod widgets;
 pub use canvas::{FontWeight, Rect, TextEngine};
 pub use glyphs::Glyph;
 pub use icons::Image;
-pub use theme::{Color, Shadow, Theme, elevation, radius, size, space};
+pub use theme::{Color, Hue, Shadow, Theme, elevation, radius, size, space};
 pub use ui::{
     ButtonKind, Clip, Input, Key, Mods, Pasted, Row, StepState, Ui, UiMemory, check_mark,
 };
@@ -133,8 +133,9 @@ pub fn render_png(
     let input = Input::default();
     // A few passes so layout-dependent state (focus order, group and page
     // heights) settles.
+    let cfg = ferrite_config::Config::load();
     for _ in 0..3 {
-        let theme = app.theme().unwrap_or_default();
+        let theme = app.theme().unwrap_or_else(|| Theme::for_config(&cfg));
         draw_frame(
             app,
             pixmap.data_mut(),

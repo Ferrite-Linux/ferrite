@@ -20,8 +20,8 @@ use std::time::{Duration, Instant};
 use ferrite_config::{ACCENTS, Config, OutputsInfo, WALLPAPERS};
 use ferrite_ui::theme::text;
 use ferrite_ui::{
-    App, ButtonKind, Color, FontWeight, Glyph, Image, Key, Rect, Theme, Ui, WindowOptions, canvas,
-    check_mark, elevation, radius, size, space,
+    App, ButtonKind, Color, FontWeight, Glyph, Hue, Image, Key, Rect, Theme, Ui, WindowOptions,
+    canvas, check_mark, elevation, radius, size, space,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -40,6 +40,26 @@ pub enum Page {
     Users,
     Time,
     About,
+}
+
+/// Each page's colour in the sidebar.
+fn page_hue(p: Page) -> Hue {
+    match p {
+        Page::Appearance => Hue::Violet,
+        Page::Displays => Hue::Ocean,
+        Page::Sound => Hue::Rose,
+        Page::Power => Hue::Moss,
+        Page::Network => Hue::Teal,
+        Page::Bluetooth => Hue::Ocean,
+        Page::Printers => Hue::Slate,
+        Page::Input => Hue::Amber,
+        Page::Shortcuts => Hue::Slate,
+        Page::Notifications => Hue::Rust,
+        Page::Accessibility => Hue::Ocean,
+        Page::Users => Hue::Teal,
+        Page::Time => Hue::Amber,
+        Page::About => Hue::Slate,
+    }
 }
 
 /// (page, sidebar label, command-line name, icon)
@@ -240,10 +260,10 @@ impl Settings {
             } else if hovered {
                 ui.fill(row, radius::M, t.surface);
             }
-            ui.glyph(
+            ui.badge(
                 *glyph,
-                Rect::new(row.x + space::S + 2.0, row.y + 9.0, 18.0, 18.0),
-                if on { t.accent } else { t.text_dim },
+                page_hue(*page),
+                Rect::new(row.x + 6.0, row.y + 6.0, 24.0, 24.0),
             );
             ui.text_in(
                 label,
@@ -257,7 +277,7 @@ impl Settings {
                 if on {
                     t.text
                 } else {
-                    t.text.mix(t.text_dim, 0.45)
+                    t.text.mix(t.text_dim, 0.25)
                 },
                 false,
             );
@@ -276,6 +296,52 @@ impl Settings {
             "Appearance",
             "Colours and the wallpaper, for the whole desktop.",
         );
+
+        ui.section("Style");
+        let r = ui.allocate(150.0);
+        let gap = space::M;
+        let cw = ((r.w - gap) / 2.0).floor();
+        for (i, (label, light)) in [("Dark", false), ("Light", true)].into_iter().enumerate() {
+            let card = Rect::new(r.x + i as f32 * (cw + gap), r.y, cw, r.h);
+            let (hovered, clicked) = ui.interact_at(&format!("style{label}"), card);
+            let on = self.cfg.light() == light;
+            let preview = Rect::new(card.x, card.y, card.w, card.h - 30.0);
+            style_preview(ui, preview, light, self.cfg.accent(), &mut self.thumbs);
+            ui.stroke(
+                preview,
+                radius::L,
+                if on { 2.0 } else { 1.0 },
+                if on {
+                    t.accent
+                } else if hovered {
+                    t.border.mix(t.text, 0.3)
+                } else {
+                    t.border
+                },
+            );
+            ui.text_in(
+                label,
+                Rect::new(card.x, preview.bottom() + space::S, card.w, 20.0),
+                text::BODY,
+                if on {
+                    FontWeight::Medium
+                } else {
+                    FontWeight::Regular
+                },
+                if on { t.text } else { t.text_dim },
+                false,
+            );
+            if clicked && !on {
+                self.cfg.appearance.style = if light { "light" } else { "dark" }.into();
+                // A built-in wallpaper made for the other style follows along.
+                if self.cfg.wallpaper().is_some_and(|w| w.light != light)
+                    && let Some(w) = WALLPAPERS.iter().find(|w| w.light == light)
+                {
+                    self.cfg.appearance.wallpaper = w.name.to_string();
+                }
+                self.save();
+            }
+        }
 
         ui.section("Accent colour");
         ui.group("accent", |ui| {
@@ -321,26 +387,28 @@ impl Settings {
         });
 
         ui.section("Wallpaper");
-        let cols = WALLPAPERS.len() as f32;
+        let cols = 4.0;
         let gap = space::M;
         let tw = ((ui.area.w - gap * (cols - 1.0)) / cols).floor();
         let th = (tw * 0.625).round();
-        let r = ui.allocate(th + 30.0);
-        for (i, (name, top, bottom, glow)) in WALLPAPERS.iter().enumerate() {
-            let tile = Rect::new(r.x + i as f32 * (tw + gap), r.y, tw, th);
+        let rows = (WALLPAPERS.len() as f32 / cols).ceil();
+        let r = ui.allocate(rows * (th + 30.0 + gap) - gap);
+        for (i, wp) in WALLPAPERS.iter().enumerate() {
+            let name = wp.name;
+            let (col, row) = ((i % 4) as f32, (i / 4) as f32);
+            let tile = Rect::new(
+                r.x + col * (tw + gap),
+                r.y + row * (th + 30.0 + gap),
+                tw,
+                th,
+            );
             let (hovered, clicked) = ui.interact_at(&format!("wall{name}"), tile);
             let on = self.cfg.appearance.wallpaper.eq_ignore_ascii_case(name);
             let key = format!("{name}{tw}");
             let img = self.thumbs.entry(key).or_insert_with(|| {
                 // Render at the screen's shape, then shrink: the mark and glows
                 // sit where they do on the real desktop.
-                let pix = ferrite_ui::wallpaper::render(
-                    tw as u32 * 2,
-                    th as u32 * 2,
-                    *top,
-                    *bottom,
-                    *glow,
-                );
+                let pix = ferrite_ui::wallpaper::render_preset(tw as u32 * 2, th as u32 * 2, wp);
                 ferrite_ui::wallpaper::rounded(pix, radius::M * 2.0)
             });
             if on {
@@ -1316,6 +1384,7 @@ impl App for Settings {
         let a = &self.cfg.accessibility;
         Some(Theme::for_settings(
             self.cfg.accent(),
+            self.cfg.light(),
             a.high_contrast,
             a.large_text,
         ))
@@ -1369,4 +1438,75 @@ fn main() {
         eprintln!("ferrite-settings: {e}");
         std::process::exit(1);
     }
+}
+
+/// A tiny window in the dark or light style, for the style picker.
+fn style_preview(
+    ui: &mut Ui,
+    r: Rect,
+    light: bool,
+    accent: u32,
+    thumbs: &mut HashMap<String, ferrite_ui::Image>,
+) {
+    let t = if light {
+        Theme::light(accent)
+    } else {
+        Theme::with_accent(accent)
+    };
+    let wp = WALLPAPERS
+        .iter()
+        .find(|w| w.light == light)
+        .unwrap_or(&WALLPAPERS[0]);
+    let key = format!("style-{light}-{}x{}", r.w as u32, r.h as u32);
+    let img = thumbs.entry(key).or_insert_with(|| {
+        let pix = ferrite_ui::wallpaper::render_preset(r.w as u32 * 2, r.h as u32 * 2, wp);
+        ferrite_ui::wallpaper::rounded(pix, radius::L * 2.0)
+    });
+    ui.image(img, r);
+    // A window: sidebar, title, two rows, a switch and a primary button.
+    let win = Rect::new(r.x + r.w * 0.14, r.y + r.h * 0.16, r.w * 0.72, r.h * 0.84);
+    ui.fill_corners(win, [radius::M, radius::M, 0.0, 0.0], t.bg);
+    let side = Rect::new(win.x, win.y, win.w * 0.3, win.h);
+    ui.fill_corners(side, [radius::M, 0.0, 0.0, 0.0], t.chrome);
+    for (i, hue) in [Hue::Rust, Hue::Ocean, Hue::Moss, Hue::Violet]
+        .iter()
+        .enumerate()
+    {
+        let y = side.y + 10.0 + i as f32 * 14.0;
+        let (c, _) = hue.gradient();
+        ui.fill(Rect::new(side.x + 8.0, y, 8.0, 8.0), 2.5, c);
+        ui.fill(
+            Rect::new(side.x + 20.0, y + 2.0, side.w - 30.0, 4.0),
+            2.0,
+            if i == 0 { t.text } else { t.text_faint },
+        );
+    }
+    let body = Rect::new(
+        side.right() + 10.0,
+        win.y + 10.0,
+        win.right() - side.right() - 20.0,
+        win.h,
+    );
+    ui.fill(Rect::new(body.x, body.y, body.w * 0.5, 6.0), 3.0, t.text);
+    let card = Rect::new(body.x, body.y + 14.0, body.w, 34.0);
+    ui.fill(card, 5.0, t.surface);
+    ui.fill(
+        Rect::new(card.x + 6.0, card.y + 8.0, card.w * 0.4, 4.0),
+        2.0,
+        t.text_dim,
+    );
+    ui.fill(
+        Rect::new(card.x + 6.0, card.y + 21.0, card.w * 0.3, 4.0),
+        2.0,
+        t.text_faint,
+    );
+    let sw = Rect::new(card.right() - 24.0, card.y + 6.0, 18.0, 10.0);
+    ui.fill(sw, 5.0, t.accent);
+    ui.fill(
+        Rect::new(sw.right() - 9.0, sw.y + 1.5, 7.0, 7.0),
+        3.5,
+        Color::hex(0xffffff),
+    );
+    let btn = Rect::new(body.right() - 40.0, card.bottom() + 8.0, 40.0, 13.0);
+    ui.fill(btn, 4.0, t.accent);
 }

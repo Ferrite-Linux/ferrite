@@ -1,4 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect x="4" y="4" width="56" height="56" rx="14" fill="#26302b"/>
-  <g fill="#7fd1a0" color="#7fd1a0"><rect x="13" y="17" width="38" height="30" rx="5" fill="none" stroke="currentColor" stroke-width="3.5"/><circle cx="24" cy="27" r="3.5"/><path d="M16 44l10-10 7 7 6-5 10 9z"/></g>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#5fd08a"/><stop offset="1" stop-color="#22915a"/></linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".28"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient>
+  </defs>
+  <rect x="4" y="5" width="56" height="56" rx="15" fill="#000000" fill-opacity=".18"/>
+  <rect x="4" y="4" width="56" height="56" rx="15" fill="url(#bg)"/>
+  <path d="M19 4h26a15 15 0 0 1 15 15v7C48 21 16 21 4 26v-7A15 15 0 0 1 19 4z" fill="url(#sheen)"/>
+  <rect x="4.5" y="4.5" width="55" height="55" rx="14.5" fill="none" stroke="#ffffff" stroke-opacity=".16"/>
+  <g color="#ffffff" fill="none"><rect x="13" y="17" width="38" height="30" rx="5" fill="none" stroke="currentColor" stroke-width="3.5"/><circle cx="24" cy="27" r="3.5" fill="#ffd35c"/><path d="M16 44l10-10 7 7 6-5 10 9z" fill="currentColor"/></g>
 </svg>

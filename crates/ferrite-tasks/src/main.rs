@@ -663,7 +663,7 @@ impl Tasks {
             g,
             &self.mem_hist.iter().map(|v| *v as f64).collect::<Vec<_>>(),
             100.0,
-            Color::hex(0x6aa5df),
+            ferrite_ui::Hue::Ocean.color(),
         );
         y += card.h + space::L;
 
@@ -695,14 +695,14 @@ impl Tasks {
             g,
             &self.rx_hist.iter().copied().collect::<Vec<_>>(),
             peak,
-            Color::hex(0x5fb88a),
+            ferrite_ui::Hue::Moss.color(),
         );
         graph_line(
             ui,
             g,
             &self.tx_hist.iter().copied().collect::<Vec<_>>(),
             peak,
-            Color::hex(0xd9a14a),
+            ferrite_ui::Hue::Amber.color(),
         );
         y += card.h + space::L;
 

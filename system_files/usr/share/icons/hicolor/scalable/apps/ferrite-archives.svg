@@ -1,4 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect x="4" y="4" width="56" height="56" rx="14" fill="#30291f"/>
-  <g fill="#e0b062" color="#e0b062"><rect x="14" y="18" width="36" height="30" rx="4" fill="none" stroke="currentColor" stroke-width="3.5"/><path d="M14 27h36" stroke="currentColor" stroke-width="3.5"/><rect x="28" y="31" width="8" height="6" rx="1.5"/></g>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#f2b84a"/><stop offset="1" stop-color="#c9781c"/></linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".28"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient>
+  </defs>
+  <rect x="4" y="5" width="56" height="56" rx="15" fill="#000000" fill-opacity=".18"/>
+  <rect x="4" y="4" width="56" height="56" rx="15" fill="url(#bg)"/>
+  <path d="M19 4h26a15 15 0 0 1 15 15v7C48 21 16 21 4 26v-7A15 15 0 0 1 19 4z" fill="url(#sheen)"/>
+  <rect x="4.5" y="4.5" width="55" height="55" rx="14.5" fill="none" stroke="#ffffff" stroke-opacity=".16"/>
+  <g color="#ffffff" fill="none"><rect x="14" y="18" width="36" height="30" rx="4" fill="none" stroke="currentColor" stroke-width="3.5"/><path d="M14 27h36" stroke="currentColor" stroke-width="3.5"/><rect x="28" y="31" width="8" height="6" rx="1.5" fill="currentColor"/></g>
 </svg>

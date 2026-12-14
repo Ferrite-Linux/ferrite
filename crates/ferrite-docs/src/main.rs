@@ -284,7 +284,15 @@ impl App for Docs {
         let t = ui.theme.clone();
         let (w, h) = (ui.width(), ui.area.h);
         let view = Rect::new(0.0, TOOLBAR, w, h - TOOLBAR);
-        ui.fill(view, 0.0, Color::hex(0x161514));
+        ui.fill(
+            view,
+            0.0,
+            if t.dark {
+                Color::hex(0x161514)
+            } else {
+                t.chrome
+            },
+        );
         let scale = self.scale_for(view);
         let modal = self.picker.is_some() || ui.overlay_open();
 

@@ -7,11 +7,11 @@ license.workspace = true
 
 [features]
 default = ["wayland"]
-wayland = ["dep:smithay-client-toolkit", "dep:ferrite-config"]
+wayland = ["dep:smithay-client-toolkit"]
 
 [dependencies]
 tiny-skia = "0.12"
 cosmic-text = "0.19"
 resvg = { version = "0.51", default-features = false }
-ferrite-config = { path = "../ferrite-config", optional = true }
+ferrite-config = { path = "../ferrite-config" }
 smithay-client-toolkit = { version = "0.21", optional = true }

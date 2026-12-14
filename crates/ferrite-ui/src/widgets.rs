@@ -148,7 +148,8 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.measure(label, text::BODY, FontWeight::Medium).0 + size::ICON + 3.0 * space::S + 4.0
     }
 
-    /// A sidebar entry: glyph and label, accent-tinted when selected.
+    /// A sidebar entry: glyph and label, accent-tinted when selected. Glyphs
+    /// of well-known places (home, documents, pictures...) get their colour.
     #[allow(clippy::too_many_arguments)]
     pub fn sidebar_item(
         &mut self,
@@ -166,10 +167,23 @@ impl<'a, 'p> Ui<'a, 'p> {
             self.fill(r, radius::M, t.surface_hover);
         }
         let gs = size::ICON;
+        // Places and devices keep their own colour; anything else is plain.
+        let color = match glyph_hue(g) {
+            Some(h) => {
+                let c = h.color();
+                if t.dark {
+                    c.mix(Color::hex(0xffffff), 0.15)
+                } else {
+                    c.mix(Color::hex(0x000000), 0.08)
+                }
+            }
+            None if selected => t.accent_text,
+            None => t.text_dim,
+        };
         self.glyph(
             g,
             Rect::new(r.x + space::M, r.y + (r.h - gs) / 2.0, gs, gs),
-            if selected { t.accent } else { t.text_dim },
+            color,
         );
         self.text_in(
             label,
@@ -190,6 +204,58 @@ impl<'a, 'p> Ui<'a, 'p> {
             } else {
                 t.text.mix(t.text_dim, 0.3)
             },
+            false,
+        );
+        clicked
+    }
+
+    /// A coloured square with a white glyph: how settings pages, places and
+    /// categories show their colour.
+    pub fn badge(&mut self, g: Glyph, hue: crate::theme::Hue, r: Rect) {
+        let (top, bottom, fg) = self.theme.badge(hue);
+        crate::canvas::fill_rect_gradient(self.pix, r, r.w * 0.28, top, bottom);
+        let gs = (r.w * 0.64).round();
+        self.glyph(g, r.center(gs, gs), fg);
+    }
+
+    /// A sidebar entry with its glyph on a coloured badge.
+    pub fn sidebar_item_hue(
+        &mut self,
+        key: &str,
+        g: Glyph,
+        hue: crate::theme::Hue,
+        label: &str,
+        r: Rect,
+        selected: bool,
+    ) -> bool {
+        let t = self.theme;
+        let (hovered, clicked) = self.interact_at(key, r);
+        if selected {
+            self.fill(r, radius::M, t.accent_subtle);
+        } else if hovered {
+            self.fill(r, radius::M, t.surface_hover);
+        }
+        let bs = 24.0;
+        self.badge(
+            g,
+            hue,
+            Rect::new(r.x + space::S, r.y + (r.h - bs) / 2.0, bs, bs),
+        );
+        self.text_in(
+            label,
+            Rect::new(
+                r.x + space::S + bs + space::M,
+                r.y,
+                r.w - bs - space::S - 2.0 * space::M,
+                r.h,
+            ),
+            text::BODY,
+            if selected {
+                FontWeight::Medium
+            } else {
+                FontWeight::Regular
+            },
+            t.text,
             false,
         );
         clicked
@@ -681,4 +747,27 @@ impl<'a, 'p> Ui<'a, 'p> {
             false,
         );
     }
+}
+
+/// The colour of a place or device glyph in sidebars.
+pub fn glyph_hue(g: Glyph) -> Option<crate::theme::Hue> {
+    use crate::theme::Hue;
+    Some(match g {
+        Glyph::Home => Hue::Rust,
+        Glyph::Desktop => Hue::Slate,
+        Glyph::FileText | Glyph::Book => Hue::Ocean,
+        Glyph::Download => Hue::Teal,
+        Glyph::Image | Glyph::Camera => Hue::Violet,
+        Glyph::Code => Hue::Teal,
+        Glyph::Archive | Glyph::Package => Hue::Amber,
+        Glyph::Music => Hue::Rose,
+        Glyph::Video => Hue::Amber,
+        Glyph::Trash => Hue::Slate,
+        Glyph::Disk => Hue::Slate,
+        Glyph::Usb => Hue::Amber,
+        Glyph::Star | Glyph::Heart => Hue::Amber,
+        Glyph::Clock => Hue::Teal,
+        Glyph::Folder | Glyph::FolderOpen => Hue::Ocean,
+        _ => return None,
+    })
 }

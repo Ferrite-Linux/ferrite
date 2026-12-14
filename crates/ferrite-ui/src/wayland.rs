@@ -118,8 +118,7 @@ struct State {
 
 /// The theme the desktop settings ask for.
 pub fn desktop_theme(cfg: &ferrite_config::Config) -> Theme {
-    let a = &cfg.accessibility;
-    Theme::for_settings(cfg.accent(), a.high_contrast, a.large_text)
+    Theme::for_config(cfg)
 }
 
 /// Read `text` aloud (screen reader), dropping anything still being read.

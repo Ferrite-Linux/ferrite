@@ -739,11 +739,15 @@ impl Default for EditorStyle {
 fn tok_color(t: &crate::theme::Theme, k: Tok) -> Color {
     match k {
         Tok::Text => t.text,
-        Tok::Keyword => Color::hex(0xe8925f),
-        Tok::Str => Color::hex(0xa7c483),
-        Tok::Num => Color::hex(0xdcae6a),
+        Tok::Keyword if t.dark => Color::hex(0xe8925f),
+        Tok::Keyword => Color::hex(0xb5481a),
+        Tok::Str if t.dark => Color::hex(0xa7c483),
+        Tok::Str => Color::hex(0x3f7a2c),
+        Tok::Num if t.dark => Color::hex(0xdcae6a),
+        Tok::Num => Color::hex(0x9a6a10),
         Tok::Comment => t.text_faint,
-        Tok::Type => Color::hex(0x86b4c9),
+        Tok::Type if t.dark => Color::hex(0x86b4c9),
+        Tok::Type => Color::hex(0x2b6a8f),
         Tok::Punct => t.text_dim,
     }
 }

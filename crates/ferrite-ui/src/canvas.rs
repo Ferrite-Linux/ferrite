@@ -361,6 +361,48 @@ pub fn fill_rect(pix: &mut PixmapMut, r: Rect, radius: f32, color: Color) {
 
 /// A rounded rectangle with its own radius per corner: top-left, top-right,
 /// bottom-right, bottom-left.
+/// A rounded rectangle filled with a gradient from `top` to `bottom`.
+pub fn fill_rect_gradient(pix: &mut PixmapMut, r: Rect, radius: f32, top: Color, bottom: Color) {
+    gradient(pix, r, radius, top, bottom, false);
+}
+
+/// A rounded rectangle filled with a gradient from `left` to `right`.
+pub fn fill_rect_gradient_h(pix: &mut PixmapMut, r: Rect, radius: f32, left: Color, right: Color) {
+    gradient(pix, r, radius, left, right, true);
+}
+
+fn gradient(pix: &mut PixmapMut, r: Rect, radius: f32, a: Color, b: Color, horizontal: bool) {
+    let Some(path) = rounded_rect(r, radius) else {
+        return;
+    };
+    // In logical units: fill_path's transform scales the shader too.
+    let (x0, y0) = (r.x, r.y);
+    let (x1, y1) = if horizontal {
+        (r.x + r.w, r.y)
+    } else {
+        (r.x, r.y + r.h)
+    };
+    let Some(shader) = tiny_skia::LinearGradient::new(
+        tiny_skia::Point::from_xy(x0, y0),
+        tiny_skia::Point::from_xy(x1, y1),
+        vec![
+            tiny_skia::GradientStop::new(0.0, a.skia()),
+            tiny_skia::GradientStop::new(1.0, b.skia()),
+        ],
+        tiny_skia::SpreadMode::Pad,
+        tiny_skia::Transform::identity(),
+    ) else {
+        fill_rect(pix, r, radius, a);
+        return;
+    };
+    let p = Paint {
+        shader,
+        anti_alias: true,
+        ..Paint::default()
+    };
+    pix.fill_path(&path, &p, FillRule::Winding, tf(), None);
+}
+
 pub fn fill_rect_corners(pix: &mut PixmapMut, r: Rect, radii: [f32; 4], color: Color) {
     if !(r.w > 0.0 && r.h > 0.0) {
         return;

@@ -1184,7 +1184,14 @@ impl Files {
                     let fr = img.fit(ir);
                     ui.image(img, fr);
                 }
-                None => ui.glyph(g, ir, if e.dir { t.accent } else { t.text_dim }),
+                None => {
+                    let c = if e.dir {
+                        folder_hue(&e.path).map_or(t.accent, |(h, _)| h.color())
+                    } else {
+                        ferrite_ui::widgets::glyph_hue(g).map_or(t.text_dim, |h| h.color())
+                    };
+                    ui.glyph(g, ir, c)
+                }
             }
             let nr = cols[0].2;
             ui.text_in(
@@ -1237,28 +1244,49 @@ impl Files {
     fn big_icon(&self, ui: &mut Ui, e: &Entry, r: Rect) {
         let t = ui.theme.clone();
         if e.dir {
-            // Folder: back flap, front panel.
+            // Folder: back flap, front panel. Well-known folders have their
+            // own colour and emblem; the rest are in the accent colour.
+            let (color, emblem) = match folder_hue(&e.path) {
+                Some((h, g)) => (h.color(), Some(g)),
+                None => (t.accent, None),
+            };
             let back = Rect::new(r.x + 2.0, r.y + 8.0, r.w - 4.0, r.h - 14.0);
+            let dark = color.mix(ferrite_ui::Color::hex(0), 0.28);
             ui.fill(
                 Rect::new(back.x, back.y - 5.0, back.w * 0.42, 12.0),
                 4.0,
-                t.accent.mix(t.bg, 0.35),
+                dark,
             );
-            ui.fill(back, 6.0, t.accent.mix(t.bg, 0.35));
+            ui.fill(back, 6.0, dark);
             let front = Rect::new(back.x, back.y + 8.0, back.w, back.h - 8.0);
-            ui.fill(front, 6.0, t.accent.mix(t.text, 0.08));
-            ui.fill(
-                Rect::new(front.x, front.y, front.w, 1.0),
-                0.0,
-                ferrite_ui::Color::hex(0xffffff).with_alpha(60),
+            ferrite_ui::canvas::fill_rect_gradient(
+                ui.pix,
+                front,
+                6.0,
+                color.mix(ferrite_ui::Color::hex(0xffffff), 0.12),
+                color,
             );
+            ui.fill(
+                Rect::new(front.x + 3.0, front.y, front.w - 6.0, 1.0),
+                0.0,
+                ferrite_ui::Color::hex(0xffffff).with_alpha(70),
+            );
+            if let Some(g) = emblem {
+                let es = (front.h * 0.42).round();
+                ui.glyph(
+                    g,
+                    front.center(es, es),
+                    ferrite_ui::Color::hex(0xffffff).with_alpha(220),
+                );
+            }
             return;
         }
         let page = Rect::new(r.x + 9.0, r.y + 2.0, r.w - 18.0, r.h - 4.0);
         ui.fill(page, 5.0, t.surface_active);
         ui.stroke(page, 5.0, 1.0, t.border.mix(t.text, 0.1));
         let g = file_glyph(&e.path, false);
-        ui.glyph(g, page.center(22.0, 22.0), t.text_dim);
+        let kind = ferrite_ui::widgets::glyph_hue(g).map(|h| h.color());
+        ui.glyph(g, page.center(22.0, 22.0), kind.unwrap_or(t.text_dim));
         let ext = e
             .path
             .extension()
@@ -1273,14 +1301,14 @@ impl Files {
                 ew + 8.0,
                 11.0,
             );
-            ui.fill(tag, 3.0, t.accent);
+            ui.fill(tag, 3.0, kind.unwrap_or(t.accent));
             ui.draw_text(
                 &ext,
                 tag.x + 4.0,
                 tag.y - 1.0,
                 9.0,
                 FontWeight::Bold,
-                t.on_accent,
+                ferrite_ui::Color::hex(0xffffff),
             );
         }
     }
@@ -2025,4 +2053,25 @@ fn main() {
         eprintln!("ferrite-files: {e}");
         std::process::exit(1);
     }
+}
+
+/// Colour and emblem of the folders everyone has (Documents, Pictures...).
+fn folder_hue(path: &Path) -> Option<(ferrite_ui::Hue, Glyph)> {
+    use ferrite_ui::Hue;
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from)?;
+    if path.parent() != Some(home.as_path()) {
+        return None;
+    }
+    let name = path.file_name()?.to_str()?;
+    Some(match name {
+        "Documents" => (Hue::Ocean, Glyph::FileText),
+        "Pictures" => (Hue::Violet, Glyph::Image),
+        "Music" => (Hue::Rose, Glyph::Music),
+        "Videos" => (Hue::Amber, Glyph::Video),
+        "Downloads" => (Hue::Teal, Glyph::Download),
+        "Desktop" => (Hue::Slate, Glyph::Desktop),
+        "Public" => (Hue::Moss, Glyph::Users),
+        "Templates" => (Hue::Slate, Glyph::File),
+        _ => return None,
+    })
 }

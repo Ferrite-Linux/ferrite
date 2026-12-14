@@ -128,13 +128,10 @@ impl App for Greeter {
             .as_ref()
             .is_none_or(|b| b.width != w as u32 || b.height != h as u32)
         {
-            let (_, top, bottom, glow) = ferrite_config::WALLPAPERS[0];
-            let small = ferrite_ui::wallpaper::render(
+            let small = ferrite_ui::wallpaper::render_preset(
                 (w as u32 / 24).max(4),
                 (h as u32 / 24).max(4),
-                top,
-                bottom,
-                glow,
+                &ferrite_config::WALLPAPERS[0],
             );
             self.backdrop = Some(ferrite_ui::wallpaper::backdrop(&small, w as u32, h as u32));
         }

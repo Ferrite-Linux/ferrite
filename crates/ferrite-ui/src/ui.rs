@@ -376,6 +376,15 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
 
     pub fn shadow(&mut self, r: Rect, radius: f32, s: crate::theme::Shadow) {
+        // Shadows on light surfaces are softer, or everything looks dirty.
+        let s = if self.theme.dark {
+            s
+        } else {
+            crate::theme::Shadow {
+                alpha: s.alpha * 0.32,
+                ..s
+            }
+        };
         canvas::shadow(self.pix, r, radius, s);
     }
 
@@ -456,18 +465,10 @@ impl<'a, 'p> Ui<'a, 'p> {
 
     /// Stand-in icon: a coloured rounded square with the name's first letter.
     pub fn letter_tile(&mut self, name: &str, r: Rect) {
-        // Muted tones that sit well on the dark surfaces, all with white text.
-        const COLORS: [u32; 8] = [
-            0xc45a26, 0x3f73a8, 0x3d8a55, 0x8f5a9e, 0xa8822e, 0x2f8783, 0xa84b62, 0x5b6170,
-        ];
-        // A small, well-spread hash of the name picks the colour.
-        let h = name
-            .to_lowercase()
-            .bytes()
-            .fold(2166136261u32, |h, b| (h ^ b as u32).wrapping_mul(16777619));
-        let c = Color::hex(COLORS[(h >> 7) as usize % COLORS.len()]);
+        // The name picks one of the mineral hues, drawn as a gradient.
+        let (top, bottom) = crate::theme::Hue::for_name(name).gradient();
         let rad = r.w * 0.24;
-        self.fill(r, rad, c);
+        canvas::fill_rect_gradient(self.pix, r, rad, top, bottom);
         // Light from above: a faint top sheen.
         self.fill_corners(
             Rect::new(r.x, r.y, r.w, r.h * 0.5),
@@ -493,7 +494,7 @@ impl<'a, 'p> Ui<'a, 'p> {
 
     pub fn logo(&mut self, cx: f32, cy: f32, size: f32) {
         let t = self.theme;
-        canvas::draw_logo(self.pix, cx, cy, size, t.accent, Color::hex(0x161312));
+        canvas::draw_logo(self.pix, cx, cy, size, t.accent, t.bg);
     }
 
     // ---------- text ----------
@@ -744,11 +745,20 @@ impl<'a, 'p> Ui<'a, 'p> {
         let track = if on {
             if hovered { t.accent_hover } else { t.accent }
         } else if hovered {
-            Color::hex(0x4d4540)
+            t.track_hover
         } else {
-            Color::hex(0x433c37)
+            t.track
         };
-        self.fill(sw, sw.h / 2.0, track);
+        if on {
+            let (a, b) = if hovered {
+                (t.accent_hover, t.accent_2.mix(Color::hex(0xffffff), 0.1))
+            } else {
+                (t.accent, t.accent_2)
+            };
+            canvas::fill_rect_gradient_h(self.pix, sw, sw.h / 2.0, a, b);
+        } else {
+            self.fill(sw, sw.h / 2.0, track);
+        }
         let k = sw.h - 6.0;
         let kx = if on { sw.right() - 3.0 - k } else { sw.x + 3.0 };
         let knob = Rect::new(kx, sw.y + 3.0, k, k);
@@ -794,7 +804,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             }
         }
         let f = ((*value - min) / (max - min)).clamp(0.0, 1.0);
-        self.fill(track, 2.0, Color::hex(0x433c37));
+        self.fill(track, 2.0, t.track);
         self.fill(
             Rect::new(track.x, track.y, track.w * f, track.h),
             2.0,
@@ -912,7 +922,20 @@ impl<'a, 'p> Ui<'a, 'p> {
         if enabled && matches!(kind, ButtonKind::Primary | ButtonKind::Danger) {
             self.shadow(r, radius::M, elevation::LOW);
         }
-        if bg.a > 0 {
+        if enabled && kind == ButtonKind::Primary {
+            // The accent fades into its warmer partner across the button.
+            let (a, b) = if pressed {
+                (
+                    t.accent.mix(Color::hex(0), 0.12),
+                    t.accent_2.mix(Color::hex(0), 0.12),
+                )
+            } else if hovered {
+                (t.accent_hover, t.accent_2.mix(Color::hex(0xffffff), 0.12))
+            } else {
+                (t.accent, t.accent_2)
+            };
+            canvas::fill_rect_gradient_h(self.pix, r, radius::M, a, b);
+        } else if bg.a > 0 {
             self.fill(r, radius::M, bg);
         }
         if enabled && matches!(kind, ButtonKind::Primary | ButtonKind::Danger) {
@@ -1301,8 +1324,15 @@ impl<'a, 'p> Ui<'a, 'p> {
 
     /// A round avatar with the name's initial, centred at (cx, cy).
     pub fn avatar(&mut self, name: &str, cx: f32, cy: f32, r: f32) {
-        let t = self.theme;
-        canvas::fill_circle(self.pix, cx, cy, r, t.surface_active);
+        // Each person has their own colour from the mineral palette.
+        let (top, bottom) = crate::theme::Hue::for_name(name).gradient();
+        canvas::fill_rect_gradient(
+            self.pix,
+            Rect::new(cx - r, cy - r, 2.0 * r, 2.0 * r),
+            r,
+            top,
+            bottom,
+        );
         canvas::stroke_circle(
             self.pix,
             cx,
@@ -1324,7 +1354,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             cy - lh / 2.0,
             size,
             FontWeight::Medium,
-            t.text,
+            Color::hex(0xffffff),
         );
     }
 

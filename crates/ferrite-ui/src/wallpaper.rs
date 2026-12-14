@@ -1,4 +1,4 @@
-//! The built-in wallpapers: a dark gradient, two soft glows and a faint
+//! The built-in wallpapers: a gradient, three soft glows of colour and a faint
 //! Ferrite mark. The compositor draws them full size; Settings draws the same
 //! thing as thumbnails.
 
@@ -11,16 +11,28 @@ use crate::canvas::{self, Rect};
 use crate::icons::Image;
 use crate::theme::Color;
 
-/// Draw the wallpaper with these colours at `w`x`h`.
-pub fn render(w: u32, h: u32, top: u32, bottom: u32, glow: u32) -> Pixmap {
+/// Draw a built-in wallpaper at `w`x`h`: `top`→`bottom` gradient, then each
+/// glow `(x, y, radius, colour, strength)` (fractions of the size), then the
+/// Ferrite mark blended in faintly.
+pub fn render(
+    w: u32,
+    h: u32,
+    top: u32,
+    bottom: u32,
+    glows: &[(f32, f32, f32, u32, f32)],
+    light: bool,
+) -> Pixmap {
     let mut pix = Pixmap::new(w.max(1), h.max(1)).expect("wallpaper size");
     let (fw, fh) = (w as f32, h as f32);
     let full = SRect::from_xywh(0.0, 0.0, fw, fh).unwrap();
     let rgba = |c: u32, a: f32| {
-        SColor::from_rgba8((c >> 16) as u8, (c >> 8) as u8, c as u8, (a * 255.0) as u8)
+        SColor::from_rgba8(
+            (c >> 16) as u8,
+            (c >> 8) as u8,
+            c as u8,
+            (a.clamp(0.0, 1.0) * 255.0) as u8,
+        )
     };
-    let glow2 = Color::hex(glow).mix(Color::hex(0), 0.4);
-    let glow2 = (glow2.r as u32) << 16 | (glow2.g as u32) << 8 | glow2.b as u32;
     let mut paint = Paint {
         anti_alias: true,
         ..Paint::default()
@@ -37,17 +49,20 @@ pub fn render(w: u32, h: u32, top: u32, bottom: u32, glow: u32) -> Pixmap {
     )
     .unwrap();
     pix.fill_rect(full, &paint, Transform::identity(), None);
-    for (x, y, r, c, a) in [
-        (0.82, 1.05, 0.75, glow, 0.30),
-        (0.10, -0.10, 0.55, glow2, 0.18),
-    ] {
+    let diag = fw.max(fh);
+    for &(x, y, r, c, a) in glows {
+        if a <= 0.0 || r <= 0.02 {
+            continue;
+        }
+        // Three stops: a soft, wide falloff rather than a hard spot.
         if let Some(shader) = RadialGradient::new(
             Point::from_xy(fw * x, fh * y),
             0.0,
             Point::from_xy(fw * x, fh * y),
-            fw * r,
+            diag * r,
             vec![
                 GradientStop::new(0.0, rgba(c, a)),
+                GradientStop::new(0.45, rgba(c, a * 0.45)),
                 GradientStop::new(1.0, rgba(c, 0.0)),
             ],
             SpreadMode::Pad,
@@ -58,24 +73,23 @@ pub fn render(w: u32, h: u32, top: u32, bottom: u32, glow: u32) -> Pixmap {
         }
     }
     // The Ferrite mark, drawn opaque on its own layer and blended in faintly.
+    let glow = glows.first().map(|g| g.3).unwrap_or(0xd9631e);
     let size = fh.min(fw) * 0.28;
     let side = (size * 1.4).ceil() as u32;
     if let Some(mut mark) = Pixmap::new(side.max(1), side.max(1)) {
         let c = side as f32 / 2.0;
-        canvas::draw_logo(
-            &mut mark.as_mut(),
-            c,
-            c,
-            size,
-            Color::hex(glow),
-            Color::hex(bottom),
-        );
+        let (body, cut) = if light {
+            (Color::hex(0xffffff), Color::hex(glow))
+        } else {
+            (Color::hex(glow), Color::hex(bottom))
+        };
+        canvas::draw_logo(&mut mark.as_mut(), c, c, size, body, cut);
         pix.draw_pixmap(
             (fw / 2.0 - c) as i32,
             (fh * 0.46 - c) as i32,
             mark.as_ref(),
             &tiny_skia::PixmapPaint {
-                opacity: 0.08,
+                opacity: if light { 0.22 } else { 0.07 },
                 ..Default::default()
             },
             Transform::identity(),
@@ -83,6 +97,11 @@ pub fn render(w: u32, h: u32, top: u32, bottom: u32, glow: u32) -> Pixmap {
         );
     }
     pix
+}
+
+/// A built-in wallpaper from the config's list.
+pub fn render_preset(w: u32, h: u32, wp: &ferrite_config::Wallpaper) -> Pixmap {
+    render(w, h, wp.top, wp.bottom, &wp.glows, wp.light)
 }
 
 /// A PNG file scaled to cover `w`x`h`.
@@ -141,7 +160,8 @@ pub fn backdrop(small: &Pixmap, w: u32, h: u32) -> Image {
         None,
     );
     let mut dim = Paint::default();
-    dim.set_color_rgba8(8, 6, 5, 150);
+    // Enough to keep white text readable while the colour still shows.
+    dim.set_color_rgba8(8, 6, 5, 95);
     pix.fill_rect(
         SRect::from_xywh(0.0, 0.0, w as f32, h as f32).unwrap(),
         &dim,

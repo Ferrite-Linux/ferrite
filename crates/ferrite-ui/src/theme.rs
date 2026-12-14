@@ -35,6 +35,58 @@ impl Color {
             a: l(self.a, other.a),
         }
     }
+    /// The same colour with its hue turned by `deg` degrees (lightness and
+    /// saturation kept): the partner colour of a gradient.
+    pub fn shift_hue(self, deg: f32) -> Color {
+        let (h, s, l) = self.hsl();
+        Color::from_hsl((h + deg).rem_euclid(360.0), s, l).with_alpha(self.a)
+    }
+    /// Relative brightness, 0 (black) to 1 (white).
+    pub fn luma(self) -> f32 {
+        (0.2126 * self.r as f32 + 0.7152 * self.g as f32 + 0.0722 * self.b as f32) / 255.0
+    }
+    fn hsl(self) -> (f32, f32, f32) {
+        let (r, g, b) = (
+            self.r as f32 / 255.0,
+            self.g as f32 / 255.0,
+            self.b as f32 / 255.0,
+        );
+        let max = r.max(g).max(b);
+        let min = r.min(g).min(b);
+        let l = (max + min) / 2.0;
+        if max == min {
+            return (0.0, 0.0, l);
+        }
+        let d = max - min;
+        let s = if l > 0.5 {
+            d / (2.0 - max - min)
+        } else {
+            d / (max + min)
+        };
+        let h = if max == r {
+            (g - b) / d + if g < b { 6.0 } else { 0.0 }
+        } else if max == g {
+            (b - r) / d + 2.0
+        } else {
+            (r - g) / d + 4.0
+        };
+        (h * 60.0, s, l)
+    }
+    fn from_hsl(h: f32, s: f32, l: f32) -> Color {
+        let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+        let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
+        let m = l - c / 2.0;
+        let (r, g, b) = match (h / 60.0) as u32 {
+            0 => (c, x, 0.0),
+            1 => (x, c, 0.0),
+            2 => (0.0, c, x),
+            3 => (0.0, x, c),
+            4 => (x, 0.0, c),
+            _ => (c, 0.0, x),
+        };
+        let u = |v: f32| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8;
+        Color::rgb(u(r), u(g), u(b))
+    }
     pub(crate) fn skia(self) -> tiny_skia::Color {
         tiny_skia::Color::from_rgba8(self.r, self.g, self.b, self.a)
     }
@@ -128,8 +180,69 @@ pub mod elevation {
     };
 }
 
+/// Ferrite's mineral palette: the colours iron and its neighbours take on
+/// (rust, ochre, malachite, verdigris, azurite, amethyst, rhodochrosite,
+/// slate). The accent is one of them; the rest give apps, settings pages,
+/// folders and categories their own colour, so the desktop isn't only accent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hue {
+    Rust,
+    Amber,
+    Moss,
+    Teal,
+    Ocean,
+    Violet,
+    Rose,
+    Slate,
+}
+
+impl Hue {
+    pub const ALL: [Hue; 8] = [
+        Hue::Rust,
+        Hue::Amber,
+        Hue::Moss,
+        Hue::Teal,
+        Hue::Ocean,
+        Hue::Violet,
+        Hue::Rose,
+        Hue::Slate,
+    ];
+    /// The colour, as a fill behind white glyphs.
+    pub fn color(self) -> Color {
+        Color::hex(match self {
+            Hue::Rust => 0xe0662a,
+            Hue::Amber => 0xdc9a26,
+            Hue::Moss => 0x4fa457,
+            Hue::Teal => 0x22a596,
+            Hue::Ocean => 0x3a82dc,
+            Hue::Violet => 0x8a62dc,
+            Hue::Rose => 0xdc4f7c,
+            Hue::Slate => 0x66748a,
+        })
+    }
+    /// A stable colour for any name (apps without an icon, people, tags).
+    pub fn for_name(name: &str) -> Hue {
+        let h = name
+            .to_lowercase()
+            .bytes()
+            .fold(2166136261u32, |h, b| (h ^ b as u32).wrapping_mul(16777619));
+        Hue::ALL[(h >> 7) as usize % Hue::ALL.len()]
+    }
+    /// The two ends of this hue's gradient, lighter at the top.
+    pub fn gradient(self) -> (Color, Color) {
+        let c = self.color();
+        (
+            c.shift_hue(8.0).mix(Color::hex(0xffffff), 0.14),
+            c.shift_hue(-10.0).mix(Color::hex(0x000000), 0.06),
+        )
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Theme {
+    /// Light or dark: things drawn outside the tokens (shadows, wallpapers,
+    /// images) follow this.
+    pub dark: bool,
     /// Window content background.
     pub bg: Color,
     /// Window chrome: sidebars, titlebars, the panel.
@@ -152,6 +265,11 @@ pub struct Theme {
     pub text_faint: Color,
     pub accent: Color,
     pub accent_hover: Color,
+    /// The accent's gradient partner, a little warmer: primary buttons,
+    /// switches and the current page fade from `accent` into this.
+    pub accent_2: Color,
+    /// Text and glyphs in the accent colour on `bg` (readable in both styles).
+    pub accent_text: Color,
     /// Background of selected rows and the sidebar's current page.
     pub accent_subtle: Color,
     pub on_accent: Color,
@@ -159,6 +277,9 @@ pub struct Theme {
     pub danger_hover: Color,
     pub success: Color,
     pub warning: Color,
+    /// A switch or slider track that is off.
+    pub track: Color,
+    pub track_hover: Color,
     // Kept for older call sites; same values as the token modules.
     pub radius: f32,
     pub body: f32,
@@ -172,9 +293,11 @@ pub struct Theme {
 
 impl Theme {
     /// The theme for the desktop settings: accent, high contrast, large text.
-    pub fn for_settings(accent: u32, high_contrast: bool, large_text: bool) -> Self {
+    pub fn for_settings(accent: u32, light: bool, high_contrast: bool, large_text: bool) -> Self {
         let mut t = if high_contrast {
             Self::high_contrast(accent)
+        } else if light {
+            Self::light(accent)
         } else {
             Self::with_accent(accent)
         };
@@ -182,6 +305,12 @@ impl Theme {
             t.text_scale = 1.2;
         }
         t
+    }
+
+    /// The theme the desktop settings file asks for.
+    pub fn for_config(cfg: &ferrite_config::Config) -> Self {
+        let a = &cfg.accessibility;
+        Self::for_settings(cfg.accent(), cfg.light(), a.high_contrast, a.large_text)
     }
 
     /// Black and white with strong outlines, for low vision.
@@ -202,7 +331,11 @@ impl Theme {
             text_faint: Color::hex(0xd0d0d0),
             accent: a,
             accent_hover: a.mix(Color::hex(0xffffff), 0.2),
+            accent_2: a,
+            accent_text: a,
             accent_subtle: Color::hex(0x000000).mix(a, 0.45),
+            track: Color::hex(0x303030),
+            track_hover: Color::hex(0x404040),
             on_accent: Color::hex(0x000000),
             danger: Color::hex(0xff6b6b),
             danger_hover: Color::hex(0xff8f8f),
@@ -219,9 +352,51 @@ impl Theme {
         Self {
             accent: a,
             accent_hover: a.mix(Color::hex(0xffffff), 0.14),
-            accent_subtle: base.surface.mix(a, 0.2),
+            accent_2: a.shift_hue(-16.0).mix(Color::hex(0x000000), 0.04),
+            accent_text: a.mix(Color::hex(0xffffff), 0.12),
+            accent_subtle: base.surface.mix(a, 0.22),
             ..base
         }
+    }
+
+    /// The light style: warm paper whites, the same accent a shade deeper.
+    pub fn light(accent: u32) -> Self {
+        let a = Color::hex(accent);
+        let surface = Color::hex(0xffffff);
+        Self {
+            dark: false,
+            bg: Color::hex(0xf7f3f0),
+            chrome: Color::hex(0xeee8e3),
+            surface,
+            surface_hover: Color::hex(0xf0eae5),
+            surface_active: Color::hex(0xe5ddd7),
+            field: Color::hex(0xffffff),
+            border: Color::hex(0xdcd3cc),
+            separator: Color::hex(0xebe5e0),
+            text: Color::hex(0x221c19),
+            text_dim: Color::hex(0x6a615b),
+            text_faint: Color::hex(0x9d948e),
+            accent: a,
+            accent_hover: a.mix(Color::hex(0xffffff), 0.12),
+            accent_2: a.shift_hue(-16.0),
+            accent_text: a.mix(Color::hex(0x000000), 0.18),
+            accent_subtle: surface.mix(a, 0.14),
+            on_accent: Color::hex(0xffffff),
+            danger: Color::hex(0xd0433a),
+            danger_hover: Color::hex(0xdc5a50),
+            success: Color::hex(0x3c9650),
+            warning: Color::hex(0xc4861a),
+            track: Color::hex(0xd8d0ca),
+            track_hover: Color::hex(0xcdc4bd),
+            ..Self::default()
+        }
+    }
+
+    /// Fill and glyph colour of a badge in `hue` (a coloured square with a
+    /// white glyph).
+    pub fn badge(&self, hue: Hue) -> (Color, Color, Color) {
+        let (top, bottom) = hue.gradient();
+        (top, bottom, Color::hex(0xffffff))
     }
 }
 
@@ -230,6 +405,7 @@ impl Default for Theme {
         let surface = Color::hex(0x221e1c);
         let accent = Color::hex(0xdf6a2b);
         Self {
+            dark: true,
             bg: Color::hex(0x161312),
             chrome: Color::hex(0x1c1917),
             surface,
@@ -243,12 +419,16 @@ impl Default for Theme {
             text_faint: Color::hex(0x766d67),
             accent,
             accent_hover: accent.mix(Color::hex(0xffffff), 0.14),
-            accent_subtle: surface.mix(accent, 0.2),
+            accent_2: accent.shift_hue(-16.0).mix(Color::hex(0x000000), 0.04),
+            accent_text: accent.mix(Color::hex(0xffffff), 0.12),
+            accent_subtle: surface.mix(accent, 0.22),
             on_accent: Color::hex(0xfff8f3),
             danger: Color::hex(0xdf5446),
             danger_hover: Color::hex(0xec6a5c),
             success: Color::hex(0x5cb46f),
             warning: Color::hex(0xe2a33e),
+            track: Color::hex(0x433c37),
+            track_hover: Color::hex(0x4d4540),
             radius: radius::M,
             body: text::BODY,
             small: text::SMALL,
@@ -257,5 +437,19 @@ impl Default for Theme {
             spacing: space::M,
             text_scale: 1.0,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn hue_round_trip() {
+        let c = Color::hex(0xdf6a2b);
+        let back = c.shift_hue(0.0);
+        assert!((c.r as i32 - back.r as i32).abs() <= 1, "{back:?}");
+        assert!((c.g as i32 - back.g as i32).abs() <= 1, "{back:?}");
+        let shifted = c.shift_hue(120.0);
+        assert!(shifted.g > shifted.r, "{shifted:?}");
     }
 }
