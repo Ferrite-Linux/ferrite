@@ -1,6 +1,6 @@
 [Unit]
 Description=Ferrite graphical installer
-Documentation=https://github.com/ferrite-os/ferrite
+Documentation=https://github.com/Ferrite-Linux/ferrite
 After=systemd-user-sessions.service plymouth-quit-wait.service systemd-logind.service
 # Fedora draws text consoles with kmscon, which holds DRM master on its VT:
 # take tty1 from it (and from a plain getty, if one is configured).

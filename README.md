@@ -264,7 +264,7 @@ just live-iso arm64                               # bootable installer ISO -> ou
 
 The name appears in: `system_files/usr/lib/os-release`, `system_files/etc/issue`,
 `system_files/usr/share/ferrite/logo.txt`, the `Containerfile` labels and the `ferrite`
-crate. The `*_URL` lines in os-release point to `github.com/ferrite-os/ferrite`; change
+crate. The `*_URL` lines in os-release point to `github.com/Ferrite-Linux/ferrite`; change
 them to your repository.
 
 os-release must not contain `#` comment lines: bootc-image-builder refuses to parse them.
