@@ -244,6 +244,7 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("minimize", "Minimize", "Super+H"),
     ("snap-left", "Fill the left half", "Super+Left"),
     ("snap-right", "Fill the right half", "Super+Right"),
+    ("tile-down", "Bottom quarter, or restore", "Super+Down"),
     ("cycle", "Switch windows", "Alt+Tab"),
     ("lock", "Lock the screen", "Super+L"),
     ("screenshot", "Screenshot of the screen", "Print"),

@@ -562,7 +562,7 @@ impl App for Osmium {
                 ui.mem.animating = true;
             } else {
                 ui.draw_text(
-                    "Restart to finish installing and removing software.",
+                    "An update is ready. Restart to start using it.",
                     r.x + space::L,
                     r.y + 16.0,
                     text::BODY,
@@ -593,7 +593,7 @@ impl App for Osmium {
                     format!("Remove {name}?"),
                     "It came with Ferrite, so it will be hidden from the next start rather than deleted. Installing it again brings it back.".to_string(),
                 ),
-                Job::RemoveRpm { name, .. } => (format!("Remove {name}?"), "It will be gone after the next restart.".to_string()),
+                Job::RemoveRpm { name, .. } => (format!("Remove {name}?"), "It will be removed right away.".to_string()),
                 Job::RemoveFlatpak(id) => (format!("Remove {id}?"), "The app is removed now. Its settings stay in your home folder.".to_string()),
                 _ => (String::new(), String::new()),
             };
@@ -717,11 +717,9 @@ impl Osmium {
                 .count();
             let flat = self.apps.len() - fed;
             if flat > 0 {
-                format!("{fed} apps from Fedora and {flat} from Flathub, kept across updates.")
+                format!("{fed} system apps and {flat} from Flathub, kept across updates.")
             } else {
-                format!(
-                    "{fed} apps from Fedora, installed alongside the system and kept across updates."
-                )
+                format!("{fed} system apps, installed alongside Ferrite and kept across updates.")
             }
         };
         ui.draw_text(
@@ -782,7 +780,7 @@ impl Osmium {
 
         if self.apps.is_empty() {
             ui.scope(Rect::new(x, y, iw, 200.0), |ui| {
-                ui.empty_state("No catalogue", "Install the appstream-data package to browse apps. You can still search Fedora's packages by name.")
+                ui.empty_state("No catalogue", "Install the appstream-data package to browse apps. You can still search the packages by name.")
             });
             ui.clip_text(None);
             return;
@@ -885,7 +883,7 @@ impl Osmium {
                     let pkgs = pkgs.clone();
                     ui.draw_text("Packages", x, y, text::TITLE3, FontWeight::Semibold, t.text);
                     ui.draw_text(
-                        &format!("{} from Fedora", pkgs.len()),
+                        &format!("{} packages", pkgs.len()),
                         x + 110.0,
                         y + 6.0,
                         text::SMALL,
@@ -993,12 +991,19 @@ impl Osmium {
                     y += 30.0;
                 }
                 Some((sq, None)) if *sq == q => {
-                    ui.draw_text("Searching Fedora's packages… (the first search downloads the package list)", x, y, text::BODY, FontWeight::Regular, t.text_dim);
+                    ui.draw_text(
+                        "Searching packages… (the first search downloads the package list)",
+                        x,
+                        y,
+                        text::BODY,
+                        FontWeight::Regular,
+                        t.text_dim,
+                    );
                     ui.mem.animating = true;
                     y += 30.0;
                 }
                 _ => {
-                    let label = format!("Search all Fedora packages for “{q}”");
+                    let label = format!("Search all packages for “{q}”");
                     let bw = ui.glyph_button_width(&label);
                     if ui.glyph_button(
                         "pkgsearch",
@@ -1219,7 +1224,7 @@ impl Osmium {
             (
                 "Source",
                 match a.source {
-                    Source::Fedora => "Fedora, layered onto Ferrite".to_string(),
+                    Source::Fedora => "Ferrite system package".to_string(),
                     Source::Flathub => "Flathub, sandboxed".to_string(),
                 },
             ),
@@ -1499,9 +1504,7 @@ fn demo() -> Osmium {
         name: name.into(),
         summary: summary.into(),
         description: vec![
-            format!(
-                "{name} is free software, packaged by the Fedora community and tested on Ferrite."
-            ),
+            format!("{name} is free software, installed as a Ferrite system package."),
             "• Works with the files you already have".into(),
             "• Keeps working after system updates".into(),
         ],

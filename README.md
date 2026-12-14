@@ -3,8 +3,10 @@
 A Linux distribution built on Fedora. Fedora supplies the base (kernel, systemd,
 dnf, drivers), and **everything Ferrite adds on top is written in Rust**.
 
-Right now Ferrite is Fedora's CLI system with its own name and a custom fastfetch
-logo, for **x86_64** and **aarch64**. A desktop environment and more come later.
+Ferrite 0.3 is a full desktop for **x86_64** and **aarch64**: its own Wayland
+compositor and shell, login screen, installer, Settings, software centre and
+everyday apps, with a dark and a light style, colourful wallpapers and icons,
+and the Fe hexagon from the boot splash to the desktop.
 
 ## How it's built
 
@@ -209,10 +211,21 @@ Logs: `journalctl -t ferrite-desktop` (your session) and `-t ferrite-greeter`.
 
 Admin actions (installing software, accounts, drives, printers) are allowed without
 a password for administrators (group `wheel`) at the computer:
-`/usr/share/polkit-1/rules.d/50-ferrite.rules`.
+`/usr/share/polkit-1/rules.d/50-ferrite.rules`. Anything else that needs a password
+(`pkexec`, apps asking for admin rights) gets a dialog from `ferrite-polkit`, the
+desktop's polkit agent.
 
-Not there yet: copy and paste between X11 and Wayland apps, a polkit agent (password
-prompts for admin actions), touchscreen and tablet gestures. The screen reader is a
+Copy and paste works between Wayland and X11 apps. Windows tile into halves
+(Super+Left/Right, or drag to a side) and quarters (Super+Up/Down on a half, or drag
+into a corner).
+
+**Look**: Settings → Appearance has a dark and a light style (each with its own
+wallpapers) and the accent colour. Besides the accent, the desktop uses a small
+palette of mineral hues (`Hue` in `ferrite-ui`) for app icons, folders, quick
+settings and Settings' sidebar, so the accent stays the one strong colour without
+being the only one.
+
+Not there yet: touchscreen and tablet gestures. The screen reader is a
 simple one built into the desktop (speech-dispatcher): it reads notifications and the
 focused field in Ferrite's own apps, not other apps (Orca can be installed for that).
 Parental controls are a soft limit: they stop the launcher from starting other apps
@@ -225,7 +238,9 @@ Ferrite's system (`/usr`) is a read-only image, so a plain `dnf install` can't
 write to it. On Ferrite, `dnf` is a link to `ferrite`, which turns
 `dnf install` / `dnf remove` into layered packages (rpm-ostree): they are added
 on top of the image, kept across reboots and system updates, and applied to the
-running system right away when possible (otherwise after a restart).
+running system right away: no restart needed. (When a system update is already
+waiting for a restart, the package is kept for the next boot by rpm-ostree and added
+to the running system with `dnf --transient`.) Only system updates need a restart.
 
 ```sh
 sudo dnf install w3m        # same as: ferrite install w3m
@@ -287,7 +302,7 @@ and other tools rely on it). Ferrite's own version is `FERRITE_VERSION` and `PRE
 - [x] 0.1: Fedora CLI base, Ferrite branding, fastfetch logo, `ferrite` CLI, x86_64 + aarch64
 - [x] Ferrite package/update tool in Rust (`ferrite install/remove/update`, `dnf` shim)
 - [ ] Image signing (cosign / sigstore) and `bootc` signature enforcement
-- [ ] Plymouth boot splash + GRUB theme
+- [x] Plymouth boot splash (the Fe hexagon), branded initramfs
 - [x] Wayland compositor on [smithay](https://github.com/Smithay/smithay) (`ferrite-comp`)
 - [x] Own GUI toolkit (`ferrite-ui`) and graphical installer (`ferrite-installer`)
 - [x] Live installer ISO that boots straight into `ferrite-comp` + `ferrite-installer`
@@ -297,7 +312,9 @@ and other tools rely on it). Ferrite's own version is `FERRITE_VERSION` and `PRE
 - [x] HiDPI and fractional scaling, file manager and everyday apps, software centre
 - [x] Workspaces, edge snapping, overview, quick settings, tray, calendar
 - [x] Sound, power, Bluetooth, printing, scanning, accounts, accessibility
-- [ ] X11/Wayland clipboard, tiling, polkit agent, touch gestures
+- [x] 0.3: light style, palette, wallpapers, icons, animations; polkit agent;
+  X11/Wayland clipboard; quarter tiling; package changes without a restart
+- [ ] Touch gestures, GRUB theme
 
 ## Repositories
 

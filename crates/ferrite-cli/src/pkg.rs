@@ -73,12 +73,13 @@ pub fn install(pkgs: &[&str], yes: bool) -> ExitCode {
         args.push("--assumeyes");
     }
     args.extend_from_slice(pkgs);
-    let code = run_root("rpm-ostree", &args);
-    if code == 0 {
+    // With an update waiting, rpm-ostree can't change the running system
+    // (the next boot has a different base): keep the package for the next
+    // boot, and put it on the running system with dnf.
+    if !update_waiting() && run_root("rpm-ostree", &args) == 0 {
         println!("Installed: {} (ready to use now).", pkgs.join(", "));
         return ExitCode::SUCCESS;
     }
-    // apply-live can refuse some changes; the layer is still staged.
     let staged = run_root(
         "rpm-ostree",
         &[
@@ -87,12 +88,15 @@ pub fn install(pkgs: &[&str], yes: bool) -> ExitCode {
         ]
         .concat(),
     );
-    if staged == 0 {
-        println!("Installed: {}. Restart to start using it.", pkgs.join(", "));
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
+    if staged != 0 {
+        return ExitCode::FAILURE;
     }
+    if live_change("install", pkgs) {
+        println!("Installed: {} (ready to use now).", pkgs.join(", "));
+    } else {
+        println!("Installed: {}. Restart to start using it.", pkgs.join(", "));
+    }
+    ExitCode::SUCCESS
 }
 
 pub fn remove(pkgs: &[&str]) -> ExitCode {
@@ -114,12 +118,15 @@ pub fn remove(pkgs: &[&str]) -> ExitCode {
         );
         ok &= run_root("rpm-ostree", &[&["override", "remove"][..], &base].concat()) == 0;
     }
-    if ok {
-        println!("Removed after the next restart.");
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
+    if !ok {
+        return ExitCode::FAILURE;
     }
+    if live_change("remove", pkgs) {
+        println!("Removed.");
+    } else {
+        println!("Removed after the next restart.");
+    }
+    ExitCode::SUCCESS
 }
 
 /// The deployment the next boot uses (rpm-ostree lists it first). Package
@@ -227,13 +234,45 @@ pub fn mark_staged() {
     }
 }
 
-/// The staged deployment's version in `rpm-ostree status --json`, if any.
+/// Make an install or removal (already kept for the next boot) on the
+/// running system too, with dnf in a throwaway layer over /usr.
+fn live_change(verb: &str, pkgs: &[&str]) -> bool {
+    let mut args = vec![verb, "--transient", "-y"];
+    if verb == "install" {
+        args.push("--setopt=install_weak_deps=False");
+    }
+    args.push("--");
+    args.extend_from_slice(pkgs);
+    run_root(DNF5, &args) == 0
+}
+
+/// Whether a new system image waits for the next boot.
+fn update_waiting() -> bool {
+    Command::new("rpm-ostree")
+        .args(["status", "--json"])
+        .output()
+        .ok()
+        .and_then(|o| staged_version(&String::from_utf8_lossy(&o.stdout)))
+        .is_some()
+}
+
+/// The base image a deployment is built on (without layered packages).
+fn base(d: &serde_json::Value) -> Option<&str> {
+    d["base-checksum"].as_str().or(d["checksum"].as_str())
+}
+
+/// The version of the system image waiting for the next boot, if any: an
+/// update, not just packages added or removed (those apply right away).
 fn staged_version(json: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
-    let d = v["deployments"]
-        .as_array()?
-        .iter()
-        .find(|d| d["staged"].as_bool() == Some(true))?;
+    let deps = v["deployments"].as_array()?;
+    let booted = deps.iter().find(|d| d["booted"].as_bool() == Some(true))?;
+    let d = deps
+        .first()
+        .filter(|d| d["booted"].as_bool() != Some(true))?;
+    if base(d) == base(booted) {
+        return None;
+    }
     Some(
         d["version"]
             .as_str()
@@ -296,8 +335,11 @@ fn exec(prog: &str, args: &[String]) -> ExitCode {
 mod tests {
     #[test]
     fn staged() {
-        let j = r#"{"deployments":[{"staged":true,"version":"0.3.0"},{"booted":true,"version":"0.2.0"}]}"#;
+        let j = r#"{"deployments":[{"staged":true,"version":"0.3.0","checksum":"b"},{"booted":true,"version":"0.2.0","checksum":"a"}]}"#;
         assert_eq!(super::staged_version(j).as_deref(), Some("0.3.0"));
+        // Only a package added on the same image: nothing to restart for.
+        let j = r#"{"deployments":[{"staged":true,"checksum":"c","base-checksum":"a"},{"booted":true,"checksum":"a"}]}"#;
+        assert_eq!(super::staged_version(j), None);
         assert_eq!(
             super::staged_version(r#"{"deployments":[{"booted":true}]}"#),
             None

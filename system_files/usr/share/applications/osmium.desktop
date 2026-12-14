@@ -2,7 +2,7 @@
 Type=Application
 Name=Osmium
 GenericName=Software
-Comment=Install and update apps from Fedora and Flathub
+Comment=Install and update apps and Ferrite
 Exec=osmium
 Icon=osmium
 Categories=System;PackageManager;

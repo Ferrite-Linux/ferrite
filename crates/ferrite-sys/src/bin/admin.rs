@@ -4,6 +4,11 @@
 //!   ferrite-admin restrict USER [--minutes N] [--apps a.desktop,b.desktop] [--software]
 //!   ferrite-admin unrestrict USER
 //!       (run by Settings through pkexec; polkit allows administrators)
+//!   ferrite-admin live-install PKG...  /  live-remove PKG...
+//!       (run by Osmium through pkexec when rpm-ostree can't apply a
+//!        package change live, e.g. while an update waits for a restart:
+//!        the change is made to the running system with `dnf --transient`;
+//!        rpm-ostree has already kept it for the next boot)
 //!   ferrite-admin enforce
 //!       (run every minute by ferrite-usage.timer: counts the minutes each
 //!        restricted user is logged in, and ends sessions past the limit)
@@ -19,6 +24,14 @@ use ferrite_sys::accounts::{
 fn die(msg: &str) -> ! {
     eprintln!("ferrite-admin: {msg}");
     std::process::exit(1);
+}
+
+/// A package name as dnf takes it, never an option.
+fn valid_package(p: &str) -> bool {
+    !p.is_empty()
+        && !p.starts_with('-')
+        && p.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-._+:~^".contains(c))
 }
 
 fn is_root() -> bool {
@@ -50,6 +63,24 @@ fn main() {
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        Some(verb @ ("live-install" | "live-remove")) => {
+            let pkgs = &args[1..];
+            if pkgs.is_empty() || !pkgs.iter().all(|p| valid_package(p)) {
+                die("name packages to change");
+            }
+            let mut cmd = Command::new("/usr/bin/dnf5");
+            if verb == "live-install" {
+                cmd.args(["install", "--setopt=install_weak_deps=False"]);
+            } else {
+                cmd.arg("remove");
+            }
+            let ok = cmd
+                .args(["--transient", "-y", "--"])
+                .args(pkgs)
+                .status()
+                .is_ok_and(|s| s.success());
+            std::process::exit(if ok { 0 } else { 1 });
+        }
         Some("restrict") => {
             let user = args.get(1).unwrap_or_else(|| die("which user?"));
             check_user(user);

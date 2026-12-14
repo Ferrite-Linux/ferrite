@@ -1,6 +1,6 @@
-// Ferrite has no polkit agent (password prompt) on the desktop, so the
-// things Settings, Osmium and Disks do are allowed here for administrators
-// (group wheel) sitting at the computer. Others are refused, as before.
+// The everyday things Settings, Osmium and Disks do are allowed here for
+// administrators (group wheel) sitting at the computer, without a password.
+// Anything else that needs one asks through ferrite-polkit's dialog.
 
 function ferriteAdmin(subject) {
     return subject.local && subject.active && subject.isInGroup("wheel");
@@ -16,7 +16,7 @@ polkit.addRule(function(action, subject) {
         id == "org.freedesktop.timedate1.set-ntp") {
         return polkit.Result.YES;
     }
-    // Osmium: Fedora packages (layered with rpm-ostree) and system updates.
+    // Osmium: system packages (layered with rpm-ostree) and system updates.
     if (id.indexOf("org.projectatomic.rpmostree1.") == 0) {
         return polkit.Result.YES;
     }
@@ -30,7 +30,8 @@ polkit.addRule(function(action, subject) {
         id == "org.freedesktop.accounts.change-own-password") {
         return polkit.Result.YES;
     }
-    // Users: parental controls (the root helper).
+    // The root helper: parental controls, and Osmium applying package
+    // changes to the running system.
     if (id == "org.freedesktop.policykit.exec" &&
         action.lookup("program") == "/usr/libexec/ferrite-admin") {
         return polkit.Result.YES;

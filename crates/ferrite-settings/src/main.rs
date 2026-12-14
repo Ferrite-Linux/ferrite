@@ -1098,7 +1098,7 @@ impl Settings {
             FontWeight::Semibold,
             t.text,
         );
-        let tag = "Fedora underneath, Rust on top";
+        let tag = "Made in Rust, from the desktop to the apps";
         let tw = ui.measure(tag, text::BODY, FontWeight::Regular).0;
         ui.draw_text(
             tag,

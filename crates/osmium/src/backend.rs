@@ -133,34 +133,42 @@ fn reason(lines: &[String]) -> String {
 pub fn perform(job: Job, tx: Sender<Progress>) {
     let result = match &job {
         Job::InstallRpm(name) => {
-            let (ok, lines) = run(
-                &tx,
-                "rpm-ostree",
-                &[
-                    "install",
-                    "--idempotent",
-                    "--allow-inactive",
-                    "--apply-live",
-                    "-y",
-                    name,
-                ],
-            );
+            // Straight onto the running system when nothing else waits for
+            // a restart; otherwise kept for the next boot and added now
+            // with dnf (an update is staged).
+            let (ok, lines) = if update_waiting() {
+                (false, Vec::new())
+            } else {
+                run(
+                    &tx,
+                    "rpm-ostree",
+                    &[
+                        "install",
+                        "--idempotent",
+                        "--allow-inactive",
+                        "--apply-live",
+                        "-y",
+                        name,
+                    ],
+                )
+            };
             if ok {
                 Ok((format!("{name} is installed."), false))
             } else {
-                // Applying live can be refused; the layer may still be staged.
                 let (ok, lines2) = run(
                     &tx,
                     "rpm-ostree",
                     &["install", "--idempotent", "--allow-inactive", "-y", name],
                 );
-                if ok {
+                if !ok {
+                    Err(reason(&[lines, lines2].concat()))
+                } else if live_change(&tx, "live-install", name) {
+                    Ok((format!("{name} is installed."), false))
+                } else {
                     Ok((
                         format!("{name} is installed. Restart to start using it."),
                         true,
                     ))
-                } else {
-                    Err(reason(&[lines, lines2].concat()))
                 }
             }
         }
@@ -171,10 +179,12 @@ pub fn perform(job: Job, tx: Sender<Progress>) {
                 vec!["override", "remove", name]
             };
             let (ok, lines) = run(&tx, "rpm-ostree", &args);
-            if ok {
-                Ok((format!("{name} will be gone after a restart."), true))
-            } else {
+            if !ok {
                 Err(reason(&lines))
+            } else if live_change(&tx, "live-remove", name) {
+                Ok((format!("{name} is removed."), false))
+            } else {
+                Ok((format!("{name} will be gone after a restart."), true))
             }
         }
         Job::SetUpFlathub => {
@@ -307,6 +317,41 @@ pub fn perform(job: Job, tx: Sender<Progress>) {
     let _ = tx.send(Progress::Done(result));
 }
 
+/// Apply a package change (already kept for the next boot) to the running
+/// system: `ferrite-admin live-install|live-remove`, which polkit lets
+/// administrators run.
+fn live_change(tx: &Sender<Progress>, verb: &str, name: &str) -> bool {
+    run(tx, "pkexec", &["/usr/libexec/ferrite-admin", verb, name]).0
+}
+
+/// The base image a deployment is built on (without layered packages).
+fn base(d: &serde_json::Value) -> Option<&str> {
+    d["base-checksum"].as_str().or(d["checksum"].as_str())
+}
+
+/// Whether the next boot has a different system image (an update): package
+/// changes alone don't need a restart.
+fn image_waits(deps: &[serde_json::Value]) -> bool {
+    let Some(first) = deps.first() else {
+        return false;
+    };
+    let booted = deps
+        .iter()
+        .find(|d| d["booted"].as_bool() == Some(true))
+        .unwrap_or(first);
+    first["booted"].as_bool() != Some(true) && base(first) != base(booted)
+}
+
+fn update_waiting() -> bool {
+    Command::new("rpm-ostree")
+        .args(["status", "--json"])
+        .output()
+        .ok()
+        .and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok())
+        .and_then(|v| v["deployments"].as_array().map(|d| image_waits(d)))
+        .unwrap_or(false)
+}
+
 pub fn has_flatpak() -> bool {
     std::path::Path::new("/usr/bin/flatpak").exists()
 }
@@ -371,7 +416,7 @@ pub fn state() -> State {
         s.layered = list("requested-packages");
         s.layered.extend(list("requested-local-packages"));
         s.hidden = list("requested-base-removals");
-        s.restart_pending = first["booted"].as_bool() == Some(false);
+        s.restart_pending = image_waits(deps);
         let booted = deps
             .iter()
             .find(|d| d["booted"].as_bool() == Some(true))

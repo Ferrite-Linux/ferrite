@@ -17,7 +17,7 @@ pub enum Source {
 impl Source {
     pub fn label(self) -> &'static str {
         match self {
-            Source::Fedora => "Fedora",
+            Source::Fedora => "Ferrite",
             Source::Flathub => "Flathub",
         }
     }

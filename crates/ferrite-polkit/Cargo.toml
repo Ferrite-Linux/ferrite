@@ -1,0 +1,15 @@
+[package]
+name = "ferrite-polkit"
+description = "Ferrite's polkit agent: asks for a password when an app needs admin rights"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ferrite-polkit"
+path = "src/main.rs"
+
+[dependencies]
+ferrite-ui = { path = "../ferrite-ui" }
+zbus = "5"
+async-channel = "2"

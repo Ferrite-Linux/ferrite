@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Ferrite
+Description=The Fe hexagon on Ferrite's dark background, with three pulsing dots
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/ferrite
+ScriptFile=/usr/share/plymouth/themes/ferrite/ferrite.script

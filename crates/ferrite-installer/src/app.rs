@@ -288,7 +288,7 @@ impl ferrite_ui::App for Installer {
                     ui.group("about", |ui| {
                         ui.info_row("Version", &self.config.version);
                         ui.info_row("Architecture", std::env::consts::ARCH);
-                        ui.info_row("Base", "Fedora 45, with Ferrite's own desktop");
+                        ui.info_row("Version", concat!("Ferrite ", env!("CARGO_PKG_VERSION")));
                     });
                 });
                 if self.nav(ui, nav, None, "Continue", ButtonKind::Primary, true) || enter {

@@ -22,7 +22,7 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
  && mkdir -p /out/libexec \
  && cp ferrite ferrite-comp ferrite-greeter ferrite-installer ferrite-settings \
        ferrite-files ferrite-text ferrite-calc ferrite-images ferrite-docs ferrite-media \
-       ferrite-archives ferrite-tasks ferrite-disks ferrite-scan osmium /out/bin/ \
+       ferrite-archives ferrite-tasks ferrite-disks ferrite-scan osmium ferrite-polkit /out/bin/ \
  && cp ferrite-admin /out/libexec/
 
 # ---------- Stage 2: the OS image ----------
@@ -31,7 +31,8 @@ ARG FEDORA_VERSION
 
 LABEL org.opencontainers.image.title="Ferrite" \
       org.opencontainers.image.description="Ferrite OS - Fedora base, Rust userland on top" \
-      org.opencontainers.image.version="0.2.0" \
+      org.opencontainers.image.version="0.3.0" \
+      version="0.3.0" \
       org.opencontainers.image.source="https://github.com/Ferrite-Linux/ferrite" \
       org.opencontainers.image.licenses="MIT OR Apache-2.0" \
       containers.bootc=1
@@ -75,6 +76,7 @@ RUN dnf -y install --setopt=install_weak_deps=False \
         NetworkManager-wifi NetworkManager-openvpn NetworkManager-config-connectivity-fedora \
         speech-dispatcher speech-dispatcher-espeak-ng espeak-ng \
         flatpak appstream-data mpv-libs \
+        plymouth plymouth-plugin-script \
     && dnf clean all \
     && rm -rf /var/cache/libdnf5 /var/lib/dnf /var/log/dnf5.log /var/cache/ldconfig /run/dnf
 
@@ -91,7 +93,14 @@ RUN sed -i "s/@FEDORA_VERSION@/${FEDORA_VERSION}/g" /usr/lib/os-release \
  && systemctl enable ferrite-firstboot.service greetd.service ferrite-usage.timer ferrite-update.timer \
        bluetooth.service cups.socket \
  && systemctl mask bootc-fetch-apply-updates.timer \
+ && ln -sf ../usr/lib/system-release /etc/system-release \
  && systemctl set-default graphical.target
+
+# Boot splash (the theme is in system_files): put it in the initramfs.
+RUN plymouth-set-default-theme ferrite \
+ && kver=$(cd /usr/lib/modules && echo *) \
+ && dracut --no-hostonly --reproducible -f "/usr/lib/modules/$kver/initramfs.img" "$kver" \
+ && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'plymouth/themes/ferrite/logo.png'
 
 # Ferrite Rust binaries. `dnf` becomes ferrite's package front end on a booted
 # system (install/remove are layered with rpm-ostree, so they survive reboots
@@ -107,6 +116,7 @@ RUN . /usr/lib/os-release && test "$ID" = ferrite && test "$VERSION_ID" = "${FED
  && ferrite-comp --help 2>&1 | grep -q usage \
  && ferrite-settings --help | grep -q pages \
  && test -x /usr/libexec/ferrite-admin && test -x /usr/bin/osmium && test -x /usr/bin/ferrite-scan \
+ && test -x /usr/bin/ferrite-polkit \
  && for d in /usr/share/applications/ferrite-*.desktop /usr/share/applications/osmium.desktop; do \
         test -x "/usr/bin/$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "$d")" || { echo "missing for $d"; exit 1; }; done \
  && test -x /usr/bin/Xwayland \
