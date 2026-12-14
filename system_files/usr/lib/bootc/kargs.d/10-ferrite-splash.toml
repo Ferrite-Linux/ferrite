@@ -1,2 +1,4 @@
-# Show the boot splash instead of kernel messages.
-kargs = ["rhgb", "quiet"]
+# Show the boot splash instead of kernel messages. Plymouth falls back to
+# text when it finds a serial console, and ARM firmware (UTM, QEMU, most ARM
+# boards) always announces one, so serial consoles are left out of the splash.
+kargs = ["rhgb", "quiet", "plymouth.ignore-serial-consoles"]

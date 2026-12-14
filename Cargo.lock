@@ -1023,6 +1023,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrite-portal"
+version = "0.3.0"
+dependencies = [
+ "ferrite-config",
+ "zbus",
+]
+
+[[package]]
 name = "ferrite-scan"
 version = "0.3.0"
 dependencies = [

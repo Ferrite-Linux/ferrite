@@ -23,7 +23,7 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
  && cp ferrite ferrite-comp ferrite-greeter ferrite-installer ferrite-settings \
        ferrite-files ferrite-text ferrite-calc ferrite-images ferrite-docs ferrite-media \
        ferrite-archives ferrite-tasks ferrite-disks ferrite-scan osmium ferrite-polkit /out/bin/ \
- && cp ferrite-admin /out/libexec/
+ && cp ferrite-admin ferrite-portal /out/libexec/
 
 # ---------- Stage 2: the OS image ----------
 FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
@@ -76,7 +76,8 @@ RUN dnf -y install --setopt=install_weak_deps=False \
         NetworkManager-wifi NetworkManager-openvpn NetworkManager-config-connectivity-fedora \
         speech-dispatcher speech-dispatcher-espeak-ng espeak-ng \
         flatpak appstream-data mpv-libs \
-        plymouth plymouth-plugin-script \
+        plymouth plymouth-theme-spinner \
+        xdg-desktop-portal xdg-desktop-portal-gtk \
     && dnf clean all \
     && rm -rf /var/cache/libdnf5 /var/lib/dnf /var/log/dnf5.log /var/cache/ldconfig /run/dnf
 
@@ -97,10 +98,16 @@ RUN sed -i "s/@FEDORA_VERSION@/${FEDORA_VERSION}/g" /usr/lib/os-release \
  && systemctl set-default graphical.target
 
 # Boot splash (the theme is in system_files): put it in the initramfs.
-RUN plymouth-set-default-theme ferrite \
+# Its password prompt (disk unlock) reuses the spinner theme's dialog images.
+RUN for f in bullet capslock entry keyboard keymap-render lock; do \
+        cp "/usr/share/plymouth/themes/spinner/$f.png" /usr/share/plymouth/themes/ferrite/; done \
+ && plymouth-set-default-theme ferrite \
  && kver=$(cd /usr/lib/modules && echo *) \
  && dracut --no-hostonly --reproducible -f "/usr/lib/modules/$kver/initramfs.img" "$kver" \
- && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'plymouth/themes/ferrite/logo.png'
+ && lsinitrd "/usr/lib/modules/$kver/initramfs.img" > /tmp/initrd.txt \
+ && grep -q 'plymouth/themes/ferrite/watermark.png' /tmp/initrd.txt \
+ && grep -q 'plymouth/two-step.so' /tmp/initrd.txt \
+ && rm /tmp/initrd.txt
 
 # Ferrite Rust binaries. `dnf` becomes ferrite's package front end on a booted
 # system (install/remove are layered with rpm-ostree, so they survive reboots
@@ -116,7 +123,7 @@ RUN . /usr/lib/os-release && test "$ID" = ferrite && test "$VERSION_ID" = "${FED
  && ferrite-comp --help 2>&1 | grep -q usage \
  && ferrite-settings --help | grep -q pages \
  && test -x /usr/libexec/ferrite-admin && test -x /usr/bin/osmium && test -x /usr/bin/ferrite-scan \
- && test -x /usr/bin/ferrite-polkit \
+ && test -x /usr/bin/ferrite-polkit && test -x /usr/libexec/ferrite-portal \
  && for d in /usr/share/applications/ferrite-*.desktop /usr/share/applications/osmium.desktop; do \
         test -x "/usr/bin/$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "$d")" || { echo "missing for $d"; exit 1; }; done \
  && test -x /usr/bin/Xwayland \

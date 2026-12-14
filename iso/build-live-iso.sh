@@ -75,7 +75,8 @@ set gfxpayload=keep
 search --no-floppy --set=root -l '$LABEL'
 
 menuentry 'Install Ferrite' {
-    linux /images/vmlinuz $args console=$console console=tty0 quiet
+    # Serial console left out: with one, plymouth shows text instead of the splash.
+    linux /images/vmlinuz $args rhgb quiet plymouth.ignore-serial-consoles
     initrd /images/initramfs.img
 }
 menuentry 'Install Ferrite (show boot messages)' {

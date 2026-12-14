@@ -1,8 +1,61 @@
 [Plymouth Theme]
 Name=Ferrite
 Description=The Fe hexagon on Ferrite's dark background, with three pulsing dots
-ModuleName=script
+ModuleName=two-step
 
-[script]
+[two-step]
+Font=Cantarell 12
+TitleFont=Cantarell Light 30
 ImageDir=/usr/share/plymouth/themes/ferrite
-ScriptFile=/usr/share/plymouth/themes/ferrite/ferrite.script
+DialogHorizontalAlignment=.5
+DialogVerticalAlignment=.62
+TitleHorizontalAlignment=.5
+TitleVerticalAlignment=.62
+HorizontalAlignment=.5
+VerticalAlignment=.6
+WatermarkHorizontalAlignment=.5
+WatermarkVerticalAlignment=.46
+Transition=none
+TransitionDuration=0.0
+BackgroundStartColor=0x141110
+BackgroundEndColor=0x141110
+ProgressBarBackgroundColor=0x3a3330
+ProgressBarForegroundColor=0xe0662a
+MessageBelowAnimation=true
+
+[boot-up]
+UseEndAnimation=false
+
+[shutdown]
+UseEndAnimation=false
+
+[reboot]
+UseEndAnimation=false
+
+[updates]
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=Installing updates…
+SubTitle=Don't turn off your computer
+
+[system-upgrade]
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=Upgrading Ferrite…
+SubTitle=Don't turn off your computer
+
+[firmware-upgrade]
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=Updating firmware…
+SubTitle=Don't turn off your computer
+
+[system-reset]
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=Resetting Ferrite…
+SubTitle=Don't turn off your computer
