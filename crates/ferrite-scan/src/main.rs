@@ -35,13 +35,18 @@ fn parse_list(out: &str) -> Vec<Scanner> {
                     label = s.to_string();
                 }
             }
-            Some(Scanner { device: dev.to_string(), label })
+            Some(Scanner {
+                device: dev.to_string(),
+                label,
+            })
         })
         .collect()
 }
 
 fn find_scanners() -> Result<Vec<Scanner>, String> {
-    let o = Command::new("scanimage").arg("-L").output().map_err(|_| "Scanning isn't set up on this computer (scanimage is missing).".to_string())?;
+    let o = Command::new("scanimage").arg("-L").output().map_err(|_| {
+        "Scanning isn't set up on this computer (scanimage is missing).".to_string()
+    })?;
     let mut list = parse_list(&String::from_utf8_lossy(&o.stdout));
     // airscan lists network scanners twice (eSCL and WSD); keep the first.
     let mut seen = Vec::new();
@@ -63,7 +68,14 @@ fn scan(device: &str, dpi: u32, color: bool, pdf: bool, out: &Path) -> Result<Sc
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
     let o = Command::new("scanimage")
-        .args(["-d", device, "--resolution", &dpi.to_string(), "--mode", if color { "Color" } else { "Gray" }])
+        .args([
+            "-d",
+            device,
+            "--resolution",
+            &dpi.to_string(),
+            "--mode",
+            if color { "Color" } else { "Gray" },
+        ])
         .arg(format!("--format={}", if pdf { "pdf" } else { "png" }))
         .arg("-o")
         .arg(out)
@@ -72,18 +84,36 @@ fn scan(device: &str, dpi: u32, color: bool, pdf: bool, out: &Path) -> Result<Sc
     if !o.status.success() {
         let _ = std::fs::remove_file(out);
         let e = String::from_utf8_lossy(&o.stderr);
-        let e = e.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("the scanner didn't answer");
-        return Err(format!("Couldn't scan: {}", e.trim_start_matches("scanimage: ")));
+        let e = e
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("the scanner didn't answer");
+        return Err(format!(
+            "Couldn't scan: {}",
+            e.trim_start_matches("scanimage: ")
+        ));
     }
-    let preview = if pdf { None } else { image::open(out).ok().map(|i| preview_of(i.to_rgba8())) };
-    Ok(Scan { path: out.to_path_buf(), preview })
+    let preview = if pdf {
+        None
+    } else {
+        image::open(out).ok().map(|i| preview_of(i.to_rgba8()))
+    };
+    Ok(Scan {
+        path: out.to_path_buf(),
+        preview,
+    })
 }
 
 /// A copy small enough to draw quickly.
 fn preview_of(img: image::RgbaImage) -> Image {
     let (w, h) = img.dimensions();
     let s = (1400.0 / w.max(h) as f32).min(1.0);
-    let img = if s < 1.0 { image::imageops::thumbnail(&img, (w as f32 * s) as u32, (h as f32 * s) as u32) } else { img };
+    let img = if s < 1.0 {
+        image::imageops::thumbnail(&img, (w as f32 * s) as u32, (h as f32 * s) as u32)
+    } else {
+        img
+    };
     let (w, h) = img.dimensions();
     Image::from_rgba(w, h, img.into_raw())
 }
@@ -105,7 +135,18 @@ const DPI: [u32; 3] = [150, 300, 600];
 
 impl ScanApp {
     fn new() -> Self {
-        let mut a = Self { scanners: None, finding: None, selected: 0, dpi: 1, color: true, pdf: false, scanning: None, last: None, message: None, printing: None };
+        let mut a = Self {
+            scanners: None,
+            finding: None,
+            selected: 0,
+            dpi: 1,
+            color: true,
+            pdf: false,
+            scanning: None,
+            last: None,
+            message: None,
+            printing: None,
+        };
         a.find();
         a
     }
@@ -120,9 +161,20 @@ impl ScanApp {
     }
 
     fn start(&mut self) {
-        let Some(s) = self.scanners.as_ref().and_then(|l| l.get(self.selected)).cloned() else { return };
-        let name = chrono::Local::now().format("Scan %Y-%m-%d %H.%M.%S").to_string();
-        let out = ferrite_ui::picker::user_dir("PICTURES").join("Scans").join(format!("{name}.{}", if self.pdf { "pdf" } else { "png" }));
+        let Some(s) = self
+            .scanners
+            .as_ref()
+            .and_then(|l| l.get(self.selected))
+            .cloned()
+        else {
+            return;
+        };
+        let name = chrono::Local::now()
+            .format("Scan %Y-%m-%d %H.%M.%S")
+            .to_string();
+        let out = ferrite_ui::picker::user_dir("PICTURES")
+            .join("Scans")
+            .join(format!("{name}.{}", if self.pdf { "pdf" } else { "png" }));
         let (dpi, color, pdf) = (DPI[self.dpi], self.color, self.pdf);
         let (tx, rx) = channel();
         std::thread::spawn(move || {
@@ -164,7 +216,13 @@ impl App for ScanApp {
             self.scanning = None;
             match r {
                 Ok(s) => {
-                    self.message = Some((format!("Saved to Pictures/Scans as “{}”.", s.path.file_name().unwrap_or_default().to_string_lossy()), true));
+                    self.message = Some((
+                        format!(
+                            "Saved to Pictures/Scans as “{}”.",
+                            s.path.file_name().unwrap_or_default().to_string_lossy()
+                        ),
+                        true,
+                    ));
                     self.last = Some(s);
                 }
                 Err(e) => self.message = Some((e, false)),
@@ -192,7 +250,10 @@ impl App for ScanApp {
             let list = self.scanners.clone();
             ui.group("scanners", |ui| match &list {
                 None => ui.loading("Looking for scanners…"),
-                Some(l) if l.is_empty() => ui.empty_state("No scanner found", "Turn it on, or plug it in, then search again."),
+                Some(l) if l.is_empty() => ui.empty_state(
+                    "No scanner found",
+                    "Turn it on, or plug it in, then search again.",
+                ),
                 Some(l) => {
                     for (i, s) in l.iter().enumerate() {
                         if ui.list_row(&format!("sc{i}"), &s.label, "", i == self.selected) {
@@ -201,7 +262,9 @@ impl App for ScanApp {
                     }
                 }
             });
-            if self.finding.is_none() && ui.button("Search again", ButtonKind::Ghost, self.scanning.is_none()) {
+            if self.finding.is_none()
+                && ui.button("Search again", ButtonKind::Ghost, self.scanning.is_none())
+            {
                 self.find();
             }
             ui.section("Settings");
@@ -218,8 +281,17 @@ impl App for ScanApp {
             });
             ui.hint("300 dpi suits documents; use 600 for photos you want to print.");
             ui.space(space::M);
-            let ready = self.scanning.is_none() && self.scanners.as_ref().is_some_and(|l| !l.is_empty());
-            if ui.button(if self.scanning.is_some() { "Scanning…" } else { "Scan" }, ButtonKind::Primary, ready) {
+            let ready =
+                self.scanning.is_none() && self.scanners.as_ref().is_some_and(|l| !l.is_empty());
+            if ui.button(
+                if self.scanning.is_some() {
+                    "Scanning…"
+                } else {
+                    "Scan"
+                },
+                ButtonKind::Primary,
+                ready,
+            ) {
                 self.start();
             }
         });
@@ -229,24 +301,62 @@ impl App for ScanApp {
         if self.scanning.is_some() {
             let cx = view.x + view.w / 2.0;
             ui.spinner(cx, view.y + view.h / 2.0 - 20.0, 14.0);
-            ui.text_center("Scanning… the scanner may take a minute.", Rect::new(view.x, view.y + view.h / 2.0 + 6.0, view.w, 24.0), text::BODY, FontWeight::Regular, t.text_dim);
+            ui.text_center(
+                "Scanning… the scanner may take a minute.",
+                Rect::new(view.x, view.y + view.h / 2.0 + 6.0, view.w, 24.0),
+                text::BODY,
+                FontWeight::Regular,
+                t.text_dim,
+            );
         } else if let Some(s) = &self.last {
-            let area = Rect::new(view.x + space::XXL, view.y + space::L, view.w - 2.0 * space::XXL, view.h - space::L - 72.0);
+            let area = Rect::new(
+                view.x + space::XXL,
+                view.y + space::L,
+                view.w - 2.0 * space::XXL,
+                view.h - space::L - 72.0,
+            );
             match &s.preview {
                 Some(img) => {
                     let k = (area.w / img.width as f32).min((area.h - 56.0) / img.height as f32);
                     let (iw, ih) = (img.width as f32 * k, img.height as f32 * k);
-                    let r = Rect::new(area.x + (area.w - iw) / 2.0, area.y + 56.0 + (area.h - 56.0 - ih) / 2.0, iw, ih);
+                    let r = Rect::new(
+                        area.x + (area.w - iw) / 2.0,
+                        area.y + 56.0 + (area.h - 56.0 - ih) / 2.0,
+                        iw,
+                        ih,
+                    );
                     ui.fill(r.shrink(-1.0), radius::S, t.border);
                     ferrite_ui::canvas::draw_image(ui.pix, img, r);
                 }
-                None => ui.text_center("Saved as a PDF.", Rect::new(area.x, area.y + 56.0, area.w, area.h - 56.0), text::BODY, FontWeight::Regular, t.text_dim),
+                None => ui.text_center(
+                    "Saved as a PDF.",
+                    Rect::new(area.x, area.y + 56.0, area.w, area.h - 56.0),
+                    text::BODY,
+                    FontWeight::Regular,
+                    t.text_dim,
+                ),
             }
             let row = Rect::new(area.x, area.y, area.w, 36.0);
-            let open_label = if s.preview.is_some() { "Open in Images" } else { "Open" };
-            match ui.buttons_at(row, &[("Show in Files", ButtonKind::Secondary, true), ("Print", ButtonKind::Secondary, true), (open_label, ButtonKind::Primary, true)]) {
+            let open_label = if s.preview.is_some() {
+                "Open in Images"
+            } else {
+                "Open"
+            };
+            match ui.buttons_at(
+                row,
+                &[
+                    ("Show in Files", ButtonKind::Secondary, true),
+                    ("Print", ButtonKind::Secondary, true),
+                    (open_label, ButtonKind::Primary, true),
+                ],
+            ) {
                 Some(0) => {
-                    let dir = s.path.parent().unwrap_or(&s.path).to_string_lossy().to_string();
+                    let dir = s
+                        .path
+                        .parent()
+                        .unwrap_or(&s.path)
+                        .to_string_lossy()
+                        .to_string();
                     let _ = ferrite_desktop::apps::spawn_detached("ferrite-files", &[dir]);
                 }
                 Some(1) => {
@@ -254,15 +364,25 @@ impl App for ScanApp {
                     self.message = Some(("Printing…".into(), true));
                 }
                 Some(_) => {
-                    let app = if s.preview.is_some() { "ferrite-images" } else { "ferrite-docs" };
-                    let _ = ferrite_desktop::apps::spawn_detached(app, &[s.path.to_string_lossy().to_string()]);
+                    let app = if s.preview.is_some() {
+                        "ferrite-images"
+                    } else {
+                        "ferrite-docs"
+                    };
+                    let _ = ferrite_desktop::apps::spawn_detached(
+                        app,
+                        &[s.path.to_string_lossy().to_string()],
+                    );
                 }
                 None => {}
             }
         } else {
             ui.scope(view.shrink(space::XXL * 2.0), |ui| {
                 ui.space(view.h * 0.25);
-                ui.empty_state("Nothing scanned yet", "Put a page on the glass or in the feeder, then press Scan.");
+                ui.empty_state(
+                    "Nothing scanned yet",
+                    "Put a page on the glass or in the feeder, then press Scan.",
+                );
             });
         }
         if let Some((m, ok)) = &self.message {
@@ -277,7 +397,11 @@ fn demo() -> ScanApp {
     // A page with lines of "text".
     for line in 0..34 {
         let y0 = 120 + line * 26;
-        let len = if line % 7 == 6 { 380 } else { 620 + (line * 37 % 90) };
+        let len = if line % 7 == 6 {
+            380
+        } else {
+            620 + (line * 37 % 90)
+        };
         for y in y0..y0 + 9 {
             for x in 110..110 + len {
                 let i = ((y * w + x) * 4) as usize;
@@ -287,9 +411,29 @@ fn demo() -> ScanApp {
             }
         }
     }
-    let mut a = ScanApp { scanners: Some(vec![Scanner { device: "airscan:e0".into(), label: "HP OfficeJet 8010".into() }]), finding: None, selected: 0, dpi: 1, color: true, pdf: false, scanning: None, last: None, message: None, printing: None };
-    a.last = Some(Scan { path: PathBuf::from("Scan 2026-12-14 10.12.03.png"), preview: Some(Image::from_rgba(w, h, px)) });
-    a.message = Some(("Saved to Pictures/Scans as “Scan 2026-12-14 10.12.03.png”.".into(), true));
+    let mut a = ScanApp {
+        scanners: Some(vec![Scanner {
+            device: "airscan:e0".into(),
+            label: "HP OfficeJet 8010".into(),
+        }]),
+        finding: None,
+        selected: 0,
+        dpi: 1,
+        color: true,
+        pdf: false,
+        scanning: None,
+        last: None,
+        message: None,
+        printing: None,
+    };
+    a.last = Some(Scan {
+        path: PathBuf::from("Scan 2026-12-14 10.12.03.png"),
+        preview: Some(Image::from_rgba(w, h, px)),
+    });
+    a.message = Some((
+        "Saved to Pictures/Scans as “Scan 2026-12-14 10.12.03.png”.".into(),
+        true,
+    ));
     a
 }
 
@@ -302,7 +446,12 @@ fn main() {
         let _ = ferrite_ui::render_png(&mut app, 1100, 720, &dir.join("scan.png"));
         return;
     }
-    let options = WindowOptions { title: "Scanner".into(), app_id: "org.ferrite.Scanner".into(), size: (1100, 720), fullscreen: false };
+    let options = WindowOptions {
+        title: "Scanner".into(),
+        app_id: "org.ferrite.Scanner".into(),
+        size: (1100, 720),
+        fullscreen: false,
+    };
     if let Err(e) = ferrite_ui::run(Box::new(ScanApp::new()), options) {
         eprintln!("ferrite-scan: {e}");
         std::process::exit(1);

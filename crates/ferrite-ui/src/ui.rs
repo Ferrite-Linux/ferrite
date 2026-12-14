@@ -65,7 +65,10 @@ pub struct Pasted {
 pub enum Clip {
     Text(String),
     /// Files as absolute paths; `cut` marks a move.
-    Files { paths: Vec<std::path::PathBuf>, cut: bool },
+    Files {
+        paths: Vec<std::path::PathBuf>,
+        cut: bool,
+    },
 }
 
 /// Input gathered since the last frame.
@@ -411,10 +414,24 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
 
     /// One line of text centred in `r` both ways, cut to fit.
-    pub fn text_center(&mut self, text: &str, r: Rect, size: f32, weight: FontWeight, color: Color) {
+    pub fn text_center(
+        &mut self,
+        text: &str,
+        r: Rect,
+        size: f32,
+        weight: FontWeight,
+        color: Color,
+    ) {
         let s = self.fit(text, r.w, size, weight);
         let (tw, th) = self.measure(&s, size, weight);
-        self.draw_text(&s, r.x + (r.w - tw) / 2.0, r.y + (r.h - th) / 2.0, size, weight, color);
+        self.draw_text(
+            &s,
+            r.x + (r.w - tw) / 2.0,
+            r.y + (r.h - th) / 2.0,
+            size,
+            weight,
+            color,
+        );
     }
 
     /// A line icon filling the square `r`.
@@ -427,7 +444,13 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
 
     /// Draw `img` into `dst` turned `turns` quarter turns clockwise, clipped to `clip`.
-    pub fn image_transformed(&mut self, img: &crate::icons::Image, dst: Rect, turns: u8, clip: Rect) {
+    pub fn image_transformed(
+        &mut self,
+        img: &crate::icons::Image,
+        dst: Rect,
+        turns: u8,
+        clip: Rect,
+    ) {
         canvas::draw_image_in(self.pix, img, dst, turns, clip);
     }
 
@@ -997,7 +1020,14 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.mem.labels.entry(wid).or_insert_with(|| {
             let name = key.split("##").next().unwrap_or(key);
             let name = if name.is_empty() { placeholder } else { name };
-            format!("{name}, {}", if secret { "password field" } else { "text field" })
+            format!(
+                "{name}, {}",
+                if secret {
+                    "password field"
+                } else {
+                    "text field"
+                }
+            )
         });
         let hovered = self.hovered(r);
         if self.input.pressed && hovered {

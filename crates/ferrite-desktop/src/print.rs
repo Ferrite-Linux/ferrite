@@ -9,7 +9,10 @@ pub fn print_file(path: &Path) -> Receiver<Result<String, String>> {
     let (tx, rx) = channel();
     let path: PathBuf = path.to_path_buf();
     std::thread::spawn(move || {
-        let r = std::process::Command::new("lp").arg("--").arg(&path).output();
+        let r = std::process::Command::new("lp")
+            .arg("--")
+            .arg(&path)
+            .output();
         let msg = match r {
             Err(_) => Err("Printing isn't set up on this computer.".to_string()),
             Ok(o) if o.status.success() => Ok("Sent to the printer.".to_string()),

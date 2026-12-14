@@ -80,6 +80,51 @@ jobs:
         with:
           name: ferrite-${{ matrix.bib_arch }}-iso
           path: ferrite-${{ matrix.bib_arch }}.iso
+          compression-level: 0
+
+  release:
+    # A version tag (v0.2.0) publishes a GitHub release with both ISOs.
+    needs: image
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: isos, merge-multiple: true }
+      - name: Split ISOs over GitHub's 2 GiB file limit, checksums
+        run: |
+          mkdir out
+          for f in isos/*.iso; do
+            n=$(basename "$f")
+            (cd isos && sha256sum "$n") >> out/SHA256SUMS
+            if [ "$(stat -c %s "$f")" -gt 2000000000 ]; then
+              split -b 1900M -d -a 1 "$f" "out/$n.part"
+            else
+              mv "$f" out/
+            fi
+          done
+          cat out/SHA256SUMS
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat > notes.md <<NOTES
+          Ferrite $TAG installer ISOs (UEFI) for x86_64 and aarch64.
+
+          Large ISOs come in parts because of GitHub's 2 GiB file limit. Join them, then check:
+
+          \`\`\`sh
+          cat ferrite-x86_64.iso.part* > ferrite-x86_64.iso
+          cat ferrite-aarch64.iso.part* > ferrite-aarch64.iso
+          sha256sum -c SHA256SUMS --ignore-missing
+          \`\`\`
+
+          Write the ISO to a USB stick (or boot it in a VM) and follow
+          the installer. The system image is also at \`ghcr.io/ferrite-linux/ferrite:latest\`.
+          NOTES
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "Ferrite $TAG" \
+            --notes-file notes.md out/*
 
   manifest:
     needs: image

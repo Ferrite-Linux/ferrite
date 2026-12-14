@@ -12,7 +12,10 @@ use backend::{Job, Progress, State};
 use catalog::{App as Entry, CATEGORIES, Source};
 use ferrite_ui::theme::text;
 use ferrite_ui::widgets::TOOLBAR;
-use ferrite_ui::{App, ButtonKind, Color, FontWeight, Glyph, Image, Key, Rect, Ui, WindowOptions, radius, size, space};
+use ferrite_ui::{
+    App, ButtonKind, Color, FontWeight, Glyph, Image, Key, Rect, Ui, WindowOptions, radius, size,
+    space,
+};
 
 const SIDEBAR: f32 = 220.0;
 const CARD_W: f32 = 300.0;
@@ -160,11 +163,19 @@ impl Osmium {
         let (tx, rx) = channel();
         let j = job.clone();
         std::thread::spawn(move || backend::perform(j, tx));
-        self.running = Some(Running { job, rx, line: String::new(), started: Instant::now() });
+        self.running = Some(Running {
+            job,
+            rx,
+            line: String::new(),
+            started: Instant::now(),
+        });
     }
 
     fn busy_with(&self, subject: &str) -> bool {
-        self.running.as_ref().is_some_and(|r| r.job.subject() == Some(subject)) || self.queue.iter().any(|j| j.subject() == Some(subject))
+        self.running
+            .as_ref()
+            .is_some_and(|r| r.job.subject() == Some(subject))
+            || self.queue.iter().any(|j| j.subject() == Some(subject))
     }
 
     fn status(&self, a: &Entry) -> Status {
@@ -174,7 +185,8 @@ impl Osmium {
         match a.source {
             Source::Fedora => {
                 let now = self.state.rpms.contains(&a.package);
-                let next = (now && !self.state.hidden.contains(&a.package)) || self.state.layered.contains(&a.package);
+                let next = (now && !self.state.hidden.contains(&a.package))
+                    || self.state.layered.contains(&a.package);
                 match (now, next) {
                     (true, true) => Status::Installed,
                     (false, false) => Status::Available,
@@ -200,19 +212,34 @@ impl Osmium {
 
     fn remove_job(&self, a: &Entry) -> Job {
         match a.source {
-            Source::Fedora => Job::RemoveRpm { name: a.package.clone(), layered: self.state.layered.contains(&a.package) },
+            Source::Fedora => Job::RemoveRpm {
+                name: a.package.clone(),
+                layered: self.state.layered.contains(&a.package),
+            },
             Source::Flathub => Job::RemoveFlatpak(a.package.clone()),
         }
     }
 
     fn open(&mut self, a: &Entry) {
         let r = match a.source {
-            Source::Flathub => ferrite_desktop::apps::spawn_detached("flatpak", &["run".into(), a.package.clone()]).map_err(|e| e.to_string()),
+            Source::Flathub => {
+                ferrite_desktop::apps::spawn_detached("flatpak", &["run".into(), a.package.clone()])
+                    .map_err(|e| e.to_string())
+            }
             Source::Fedora => {
-                let id = if a.desktop_id.is_empty() { format!("{}.desktop", a.id.trim_end_matches(".desktop")) } else { a.desktop_id.clone() };
-                match ferrite_desktop::apps::all_apps().into_iter().find(|d| d.id == id || d.id == format!("{id}.desktop")) {
+                let id = if a.desktop_id.is_empty() {
+                    format!("{}.desktop", a.id.trim_end_matches(".desktop"))
+                } else {
+                    a.desktop_id.clone()
+                };
+                match ferrite_desktop::apps::all_apps()
+                    .into_iter()
+                    .find(|d| d.id == id || d.id == format!("{id}.desktop"))
+                {
                     Some(d) => ferrite_desktop::launch(&d, &[]).map_err(|e| e.to_string()),
-                    None => Err("It's installed, but has no window to open (try the launcher).".into()),
+                    None => {
+                        Err("It's installed, but has no window to open (try the launcher).".into())
+                    }
                 }
             }
         };
@@ -318,7 +345,11 @@ impl App for Osmium {
             self.refresh_state();
             self.start_next();
         }
-        if self.message.as_ref().is_some_and(|m| m.2.elapsed().as_secs() >= 5) {
+        if self
+            .message
+            .as_ref()
+            .is_some_and(|m| m.2.elapsed().as_secs() >= 5)
+        {
             self.message = None;
             redraw = true;
         }
@@ -328,12 +359,18 @@ impl App for Osmium {
     fn frame(&mut self, ui: &mut Ui) {
         let t = ui.theme.clone();
         let (w, h) = (ui.width(), ui.area.h);
-        let job_h = if self.running.is_some() || self.state.restart_pending { 52.0 } else { 0.0 };
+        let job_h = if self.running.is_some() || self.state.restart_pending {
+            52.0
+        } else {
+            0.0
+        };
         let content = Rect::new(SIDEBAR, TOOLBAR, w - SIDEBAR, h - TOOLBAR - job_h);
         ui.fill(content, 0.0, t.bg);
 
         if !ui.overlay_open() && self.confirm_remove.is_none() {
-            if (ui.input.key(Key::Escape) || ui.input.key(Key::Backspace) && ui.mem.focus != Some(ferrite_ui::ui::id("search")))
+            if (ui.input.key(Key::Escape)
+                || ui.input.key(Key::Backspace)
+                    && ui.mem.focus != Some(ferrite_ui::ui::id("search")))
                 && !self.history.is_empty()
             {
                 self.back();
@@ -347,7 +384,9 @@ impl App for Osmium {
             Page::Explore => self.explore(ui, content),
             Page::Category(i) => {
                 let (label, cats) = CATEGORIES[i];
-                let list: Vec<usize> = (0..self.apps.len()).filter(|&j| catalog::in_category(&self.apps[j], cats)).collect();
+                let list: Vec<usize> = (0..self.apps.len())
+                    .filter(|&j| catalog::in_category(&self.apps[j], cats))
+                    .collect();
                 self.grid_page(ui, content, label, &format!("{} apps", list.len()), &list);
             }
             Page::Installed => self.installed(ui, content),
@@ -360,7 +399,13 @@ impl App for Osmium {
         ui.toolbar(tb);
         let b = ferrite_ui::widgets::ICON_BUTTON;
         let by = (TOOLBAR - b) / 2.0;
-        if ui.icon_button("back", Glyph::ChevronLeft, Rect::new(tb.x + space::S, by, b, b), false, !self.history.is_empty()) {
+        if ui.icon_button(
+            "back",
+            Glyph::ChevronLeft,
+            Rect::new(tb.x + space::S, by, b, b),
+            false,
+            !self.history.is_empty(),
+        ) {
             self.back();
         }
         let sw = (tb.w * 0.45).clamp(240.0, 440.0);
@@ -383,18 +428,40 @@ impl App for Osmium {
         let tile = Rect::new(space::L, 12.0, 26.0, 26.0);
         ui.fill(tile, 7.0, t.accent);
         ui.text_center("Os", tile, 12.0, FontWeight::Bold, t.on_accent);
-        ui.draw_text("Osmium", tile.right() + 10.0, 13.0, text::TITLE3, FontWeight::Semibold, t.text);
+        ui.draw_text(
+            "Osmium",
+            tile.right() + 10.0,
+            13.0,
+            text::TITLE3,
+            FontWeight::Semibold,
+            t.text,
+        );
         let ix = space::S;
         let iw = SIDEBAR - 2.0 * space::S;
         let mut y = 60.0;
-        let n_updates = self.updates.as_ref().and_then(|u| u.as_ref().ok()).filter(|m| !m.starts_with("Everything")).is_some();
+        let n_updates = self
+            .updates
+            .as_ref()
+            .and_then(|u| u.as_ref().ok())
+            .filter(|m| !m.starts_with("Everything"))
+            .is_some();
         for (label, g, page) in [
             ("Explore", Glyph::Star, Page::Explore),
             ("Installed", Glyph::Package, Page::Installed),
             ("Updates", Glyph::Download, Page::Updates),
         ] {
-            let on = self.page == page || matches!((&self.page, &page), (Page::Category(_), Page::Explore) | (Page::Details(_), Page::Explore));
-            if ui.sidebar_item(&format!("nav:{label}"), g, label, Rect::new(ix, y, iw, 34.0), on) {
+            let on = self.page == page
+                || matches!(
+                    (&self.page, &page),
+                    (Page::Category(_), Page::Explore) | (Page::Details(_), Page::Explore)
+                );
+            if ui.sidebar_item(
+                &format!("nav:{label}"),
+                g,
+                label,
+                Rect::new(ix, y, iw, 34.0),
+                on,
+            ) {
                 self.history.clear();
                 self.page = page.clone();
                 if page == Page::Explore {
@@ -412,9 +479,24 @@ impl App for Osmium {
         y += space::M;
         ui.sidebar_heading("Categories", Rect::new(ix, y, iw, 20.0));
         y += 24.0;
-        let cat_glyphs = [Glyph::Pencil, Glyph::FileText, Glyph::Star, Glyph::Music, Glyph::Globe, Glyph::Code, Glyph::Book, Glyph::Gear];
+        let cat_glyphs = [
+            Glyph::Pencil,
+            Glyph::FileText,
+            Glyph::Star,
+            Glyph::Music,
+            Glyph::Globe,
+            Glyph::Code,
+            Glyph::Book,
+            Glyph::Gear,
+        ];
         for (i, (label, _)) in CATEGORIES.iter().enumerate() {
-            if ui.sidebar_item(&format!("cat:{i}"), cat_glyphs[i], label, Rect::new(ix, y, iw, 34.0), self.page == Page::Category(i)) {
+            if ui.sidebar_item(
+                &format!("cat:{i}"),
+                cat_glyphs[i],
+                label,
+                Rect::new(ix, y, iw, 34.0),
+                self.page == Page::Category(i),
+            ) {
                 self.go(Page::Category(i));
                 self.query.clear();
             }
@@ -428,25 +510,77 @@ impl App for Osmium {
             ui.fill(Rect::new(r.x, r.y, r.w, 1.0), 0.0, t.separator);
             if let Some(run) = &self.running {
                 let label = run.job.label();
-                ui.draw_text(&format!("{label}…"), r.x + space::L, r.y + 8.0, text::BODY, FontWeight::Medium, t.text);
-                let detail = if run.line.is_empty() { "Starting".to_string() } else { run.line.clone() };
-                ui.text_in(&detail, Rect::new(r.x + space::L, r.y + 28.0, r.w * 0.6, 18.0), text::CAPTION, FontWeight::Regular, t.text_dim, false);
+                ui.draw_text(
+                    &format!("{label}…"),
+                    r.x + space::L,
+                    r.y + 8.0,
+                    text::BODY,
+                    FontWeight::Medium,
+                    t.text,
+                );
+                let detail = if run.line.is_empty() {
+                    "Starting".to_string()
+                } else {
+                    run.line.clone()
+                };
+                ui.text_in(
+                    &detail,
+                    Rect::new(r.x + space::L, r.y + 28.0, r.w * 0.6, 18.0),
+                    text::CAPTION,
+                    FontWeight::Regular,
+                    t.text_dim,
+                    false,
+                );
                 // An indeterminate bar.
-                let bar = Rect::new(r.right() - space::L - 200.0, r.y + (r.h - 6.0) / 2.0, 200.0, 6.0);
+                let bar = Rect::new(
+                    r.right() - space::L - 200.0,
+                    r.y + (r.h - 6.0) / 2.0,
+                    200.0,
+                    6.0,
+                );
                 ui.fill(bar, 3.0, t.surface_active);
                 let p = (run.started.elapsed().as_secs_f32() * 0.6).fract();
-                let seg = Rect::new(bar.x + (bar.w - 60.0) * (0.5 - 0.5 * (p * std::f32::consts::TAU).cos()), bar.y, 60.0, bar.h);
+                let seg = Rect::new(
+                    bar.x + (bar.w - 60.0) * (0.5 - 0.5 * (p * std::f32::consts::TAU).cos()),
+                    bar.y,
+                    60.0,
+                    bar.h,
+                );
                 ui.fill(seg, 3.0, t.accent);
                 if !self.queue.is_empty() {
                     let q = format!("{} more waiting", self.queue.len());
                     let (qw, _) = ui.measure(&q, text::CAPTION, FontWeight::Regular);
-                    ui.draw_text(&q, bar.x - qw - space::M, r.y + 18.0, text::CAPTION, FontWeight::Regular, t.text_faint);
+                    ui.draw_text(
+                        &q,
+                        bar.x - qw - space::M,
+                        r.y + 18.0,
+                        text::CAPTION,
+                        FontWeight::Regular,
+                        t.text_faint,
+                    );
                 }
                 ui.mem.animating = true;
             } else {
-                ui.draw_text("Restart to finish installing and removing software.", r.x + space::L, r.y + 16.0, text::BODY, FontWeight::Medium, t.text);
+                ui.draw_text(
+                    "Restart to finish installing and removing software.",
+                    r.x + space::L,
+                    r.y + 16.0,
+                    text::BODY,
+                    FontWeight::Medium,
+                    t.text,
+                );
                 let bw = ui.button_width("Restart now");
-                if ui.button_at("Restart now", Rect::new(r.right() - space::L - bw, r.y + (r.h - size::CONTROL_S) / 2.0, bw, size::CONTROL_S), ButtonKind::Primary, true) {
+                if ui.button_at(
+                    "Restart now",
+                    Rect::new(
+                        r.right() - space::L - bw,
+                        r.y + (r.h - size::CONTROL_S) / 2.0,
+                        bw,
+                        size::CONTROL_S,
+                    ),
+                    ButtonKind::Primary,
+                    true,
+                ) {
                     let _ = ferrite_desktop::apps::spawn_detached("systemctl", &["reboot".into()]);
                 }
             }
@@ -463,7 +597,15 @@ impl App for Osmium {
                 Job::RemoveFlatpak(id) => (format!("Remove {id}?"), "The app is removed now. Its settings stay in your home folder.".to_string()),
                 _ => (String::new(), String::new()),
             };
-            match ui.alert(&title, &msg, &[("Cancel", ButtonKind::Secondary), ("Remove", ButtonKind::Danger)], 0) {
+            match ui.alert(
+                &title,
+                &msg,
+                &[
+                    ("Cancel", ButtonKind::Secondary),
+                    ("Remove", ButtonKind::Danger),
+                ],
+                0,
+            ) {
                 Some(1) => {
                     self.confirm_remove = None;
                     self.enqueue(job);
@@ -483,20 +625,35 @@ impl Osmium {
         let t = ui.theme.clone();
         ui.draw_text(title, x, y, text::TITLE2, FontWeight::Semibold, t.text);
         if !sub.is_empty() {
-            ui.draw_text(sub, x, y + 34.0, text::SMALL, FontWeight::Regular, t.text_dim);
+            ui.draw_text(
+                sub,
+                x,
+                y + 34.0,
+                text::SMALL,
+                FontWeight::Regular,
+                t.text_dim,
+            );
         }
     }
 
     fn explore(&mut self, ui: &mut Ui, r: Rect) {
         let t = ui.theme.clone();
         if self.catalog_rx.is_some() && self.apps.is_empty() {
-            ui.text_center("Loading the catalogue…", r, text::BODY, FontWeight::Regular, t.text_dim);
+            ui.text_center(
+                "Loading the catalogue…",
+                r,
+                text::BODY,
+                FontWeight::Regular,
+                t.text_dim,
+            );
             return;
         }
         if !self.query.trim().is_empty() {
             let results: Vec<usize> = {
                 let hits = catalog::search(&self.apps, &self.query);
-                hits.iter().map(|h| self.apps.iter().position(|a| std::ptr::eq(a, *h)).unwrap()).collect()
+                hits.iter()
+                    .map(|h| self.apps.iter().position(|a| std::ptr::eq(a, *h)).unwrap())
+                    .collect()
             };
             let sub = match results.len() {
                 0 => "No apps match".to_string(),
@@ -521,29 +678,103 @@ impl Osmium {
             let tile = Rect::new(banner.right() - 150.0, banner.y + 20.0, 110.0, 110.0);
             ui.fill(tile, radius::L, Color::hex(0xffffff).with_alpha(28));
             ui.stroke(tile, radius::L, 1.5, Color::hex(0xffffff).with_alpha(90));
-            ui.draw_text("76", tile.x + 12.0, tile.y + 8.0, text::SMALL, FontWeight::Semibold, Color::hex(0xffffff).with_alpha(200));
-            ui.text_center("Os", Rect::new(tile.x, tile.y + 8.0, tile.w, tile.h - 24.0), 44.0, FontWeight::Bold, Color::hex(0xffffff));
-            ui.text_center("190.23", Rect::new(tile.x, tile.bottom() - 30.0, tile.w, 20.0), text::CAPTION, FontWeight::Regular, Color::hex(0xffffff).with_alpha(180));
+            ui.draw_text(
+                "76",
+                tile.x + 12.0,
+                tile.y + 8.0,
+                text::SMALL,
+                FontWeight::Semibold,
+                Color::hex(0xffffff).with_alpha(200),
+            );
+            ui.text_center(
+                "Os",
+                Rect::new(tile.x, tile.y + 8.0, tile.w, tile.h - 24.0),
+                44.0,
+                FontWeight::Bold,
+                Color::hex(0xffffff),
+            );
+            ui.text_center(
+                "190.23",
+                Rect::new(tile.x, tile.bottom() - 30.0, tile.w, 20.0),
+                text::CAPTION,
+                FontWeight::Regular,
+                Color::hex(0xffffff).with_alpha(180),
+            );
         }
-        ui.draw_text("Software for Ferrite", banner.x + space::XL, banner.y + 34.0, text::TITLE1, FontWeight::Bold, Color::hex(0xffffff));
+        ui.draw_text(
+            "Software for Ferrite",
+            banner.x + space::XL,
+            banner.y + 34.0,
+            text::TITLE1,
+            FontWeight::Bold,
+            Color::hex(0xffffff),
+        );
         let counts = {
-            let fed = self.apps.iter().filter(|a| a.source == Source::Fedora).count();
+            let fed = self
+                .apps
+                .iter()
+                .filter(|a| a.source == Source::Fedora)
+                .count();
             let flat = self.apps.len() - fed;
-            if flat > 0 { format!("{fed} apps from Fedora and {flat} from Flathub, kept across updates.") } else { format!("{fed} apps from Fedora, installed alongside the system and kept across updates.") }
+            if flat > 0 {
+                format!("{fed} apps from Fedora and {flat} from Flathub, kept across updates.")
+            } else {
+                format!(
+                    "{fed} apps from Fedora, installed alongside the system and kept across updates."
+                )
+            }
         };
-        ui.draw_text(&counts, banner.x + space::XL, banner.y + 80.0, text::BODY, FontWeight::Regular, Color::hex(0xffffff).with_alpha(210));
+        ui.draw_text(
+            &counts,
+            banner.x + space::XL,
+            banner.y + 80.0,
+            text::BODY,
+            FontWeight::Regular,
+            Color::hex(0xffffff).with_alpha(210),
+        );
         y += banner.h + space::XL;
 
         // Flathub offer.
         if backend::has_flatpak() && !self.apps.iter().any(|a| a.source == Source::Flathub) {
             let card = Rect::new(x, y, iw, 64.0);
             ui.fill(card, radius::L, t.surface);
-            ui.glyph(Glyph::Globe, Rect::new(card.x + space::L, card.y + 20.0, 24.0, 24.0), t.accent);
-            ui.draw_text("Get apps from Flathub too", card.x + 60.0, card.y + 12.0, text::BODY, FontWeight::Semibold, t.text);
-            ui.draw_text("Thousands more apps, each running in its own sandbox.", card.x + 60.0, card.y + 34.0, text::SMALL, FontWeight::Regular, t.text_dim);
-            let busy = self.running.as_ref().is_some_and(|r| r.job == Job::SetUpFlathub);
+            ui.glyph(
+                Glyph::Globe,
+                Rect::new(card.x + space::L, card.y + 20.0, 24.0, 24.0),
+                t.accent,
+            );
+            ui.draw_text(
+                "Get apps from Flathub too",
+                card.x + 60.0,
+                card.y + 12.0,
+                text::BODY,
+                FontWeight::Semibold,
+                t.text,
+            );
+            ui.draw_text(
+                "Thousands more apps, each running in its own sandbox.",
+                card.x + 60.0,
+                card.y + 34.0,
+                text::SMALL,
+                FontWeight::Regular,
+                t.text_dim,
+            );
+            let busy = self
+                .running
+                .as_ref()
+                .is_some_and(|r| r.job == Job::SetUpFlathub);
             let bw = ui.button_width("Add Flathub");
-            if ui.button_at(if busy { "Adding…" } else { "Add Flathub" }, Rect::new(card.right() - space::L - bw, card.y + (card.h - size::CONTROL_S) / 2.0, bw, size::CONTROL_S), ButtonKind::Secondary, !busy) {
+            if ui.button_at(
+                if busy { "Adding…" } else { "Add Flathub" },
+                Rect::new(
+                    card.right() - space::L - bw,
+                    card.y + (card.h - size::CONTROL_S) / 2.0,
+                    bw,
+                    size::CONTROL_S,
+                ),
+                ButtonKind::Secondary,
+                !busy,
+            ) {
                 self.enqueue(Job::SetUpFlathub);
             }
             y += card.h + space::XL;
@@ -563,19 +794,62 @@ impl Osmium {
             y = self.cards(ui, Rect::new(x, y, iw, 0.0), &featured);
             y += space::XL;
         }
-        ui.draw_text("Categories", x, y, text::TITLE3, FontWeight::Semibold, t.text);
+        ui.draw_text(
+            "Categories",
+            x,
+            y,
+            text::TITLE3,
+            FontWeight::Semibold,
+            t.text,
+        );
         y += 36.0;
         let cols = ((iw + space::M) / (200.0 + space::M)).floor().max(1.0) as usize;
         let cw = (iw - space::M * (cols - 1) as f32) / cols as f32;
-        let glyphs = [Glyph::Pencil, Glyph::FileText, Glyph::Star, Glyph::Music, Glyph::Globe, Glyph::Code, Glyph::Book, Glyph::Gear];
+        let glyphs = [
+            Glyph::Pencil,
+            Glyph::FileText,
+            Glyph::Star,
+            Glyph::Music,
+            Glyph::Globe,
+            Glyph::Code,
+            Glyph::Book,
+            Glyph::Gear,
+        ];
         for (i, (label, cats)) in CATEGORIES.iter().enumerate() {
-            let cr = Rect::new(x + (i % cols) as f32 * (cw + space::M), y + (i / cols) as f32 * (64.0 + space::M), cw, 64.0);
+            let cr = Rect::new(
+                x + (i % cols) as f32 * (cw + space::M),
+                y + (i / cols) as f32 * (64.0 + space::M),
+                cw,
+                64.0,
+            );
             let (hov, c) = ui.interact_at(&format!("cattile{i}"), cr);
             ui.fill(cr, radius::L, if hov { t.surface_hover } else { t.surface });
-            ui.glyph(glyphs[i], Rect::new(cr.x + space::L, cr.y + 20.0, 24.0, 24.0), t.accent);
-            ui.draw_text(label, cr.x + 56.0, cr.y + 12.0, text::BODY, FontWeight::Semibold, t.text);
-            let n = self.apps.iter().filter(|a| catalog::in_category(a, cats)).count();
-            ui.draw_text(&format!("{n} apps"), cr.x + 56.0, cr.y + 34.0, text::CAPTION, FontWeight::Regular, t.text_dim);
+            ui.glyph(
+                glyphs[i],
+                Rect::new(cr.x + space::L, cr.y + 20.0, 24.0, 24.0),
+                t.accent,
+            );
+            ui.draw_text(
+                label,
+                cr.x + 56.0,
+                cr.y + 12.0,
+                text::BODY,
+                FontWeight::Semibold,
+                t.text,
+            );
+            let n = self
+                .apps
+                .iter()
+                .filter(|a| catalog::in_category(a, cats))
+                .count();
+            ui.draw_text(
+                &format!("{n} apps"),
+                cr.x + 56.0,
+                cr.y + 34.0,
+                text::CAPTION,
+                FontWeight::Regular,
+                t.text_dim,
+            );
             if c {
                 self.go(Page::Category(i));
             }
@@ -610,15 +884,44 @@ impl Osmium {
                 Some((sq, Some(Ok(pkgs)))) if *sq == q => {
                     let pkgs = pkgs.clone();
                     ui.draw_text("Packages", x, y, text::TITLE3, FontWeight::Semibold, t.text);
-                    ui.draw_text(&format!("{} from Fedora", pkgs.len()), x + 110.0, y + 6.0, text::SMALL, FontWeight::Regular, t.text_dim);
+                    ui.draw_text(
+                        &format!("{} from Fedora", pkgs.len()),
+                        x + 110.0,
+                        y + 6.0,
+                        text::SMALL,
+                        FontWeight::Regular,
+                        t.text_dim,
+                    );
                     y += 40.0;
                     for (name, summary) in pkgs.iter() {
                         let row = Rect::new(x, y, iw, 48.0);
                         if row.bottom() > r.y && row.y < r.bottom() {
-                            ui.fill(Rect::new(row.x, row.bottom() - 1.0, row.w, 1.0), 0.0, t.separator);
-                            ui.glyph(Glyph::Package, Rect::new(row.x + 4.0, row.y + 14.0, 20.0, 20.0), t.text_dim);
-                            ui.draw_text(name, row.x + 40.0, row.y + 6.0, text::BODY, FontWeight::Medium, t.text);
-                            ui.text_in(summary, Rect::new(row.x + 40.0, row.y + 26.0, row.w - 200.0, 18.0), text::CAPTION, FontWeight::Regular, t.text_dim, false);
+                            ui.fill(
+                                Rect::new(row.x, row.bottom() - 1.0, row.w, 1.0),
+                                0.0,
+                                t.separator,
+                            );
+                            ui.glyph(
+                                Glyph::Package,
+                                Rect::new(row.x + 4.0, row.y + 14.0, 20.0, 20.0),
+                                t.text_dim,
+                            );
+                            ui.draw_text(
+                                name,
+                                row.x + 40.0,
+                                row.y + 6.0,
+                                text::BODY,
+                                FontWeight::Medium,
+                                t.text,
+                            );
+                            ui.text_in(
+                                summary,
+                                Rect::new(row.x + 40.0, row.y + 26.0, row.w - 200.0, 18.0),
+                                text::CAPTION,
+                                FontWeight::Regular,
+                                t.text_dim,
+                                false,
+                            );
                             let st = if self.busy_with(name) {
                                 Status::Busy
                             } else if self.state.rpms.contains(name) {
@@ -628,28 +931,65 @@ impl Osmium {
                             } else {
                                 Status::Available
                             };
-                            let br = Rect::new(row.right() - 110.0, row.y + (row.h - size::CONTROL_S) / 2.0, 110.0, size::CONTROL_S);
+                            let br = Rect::new(
+                                row.right() - 110.0,
+                                row.y + (row.h - size::CONTROL_S) / 2.0,
+                                110.0,
+                                size::CONTROL_S,
+                            );
                             match st {
                                 Status::Available => {
                                     if ui.button_at("Install", br, ButtonKind::Secondary, true) {
                                         self.enqueue(Job::InstallRpm(name.clone()));
                                     }
                                 }
-                                Status::Busy => ui.text_center("Working…", br, text::SMALL, FontWeight::Medium, t.text_dim),
-                                Status::Installed => ui.text_center("Installed", br, text::SMALL, FontWeight::Medium, t.text_dim),
-                                Status::Pending => ui.text_center("After restart", br, text::SMALL, FontWeight::Medium, t.text_dim),
+                                Status::Busy => ui.text_center(
+                                    "Working…",
+                                    br,
+                                    text::SMALL,
+                                    FontWeight::Medium,
+                                    t.text_dim,
+                                ),
+                                Status::Installed => ui.text_center(
+                                    "Installed",
+                                    br,
+                                    text::SMALL,
+                                    FontWeight::Medium,
+                                    t.text_dim,
+                                ),
+                                Status::Pending => ui.text_center(
+                                    "After restart",
+                                    br,
+                                    text::SMALL,
+                                    FontWeight::Medium,
+                                    t.text_dim,
+                                ),
                             }
                         }
                         y += 48.0;
                     }
                     if pkgs.is_empty() {
-                        ui.draw_text("No other packages match.", x, y, text::BODY, FontWeight::Regular, t.text_dim);
+                        ui.draw_text(
+                            "No other packages match.",
+                            x,
+                            y,
+                            text::BODY,
+                            FontWeight::Regular,
+                            t.text_dim,
+                        );
                         y += 30.0;
                     }
                 }
                 Some((sq, Some(Err(e)))) if *sq == q => {
                     let e = e.clone();
-                    ui.draw_text(&format!("Couldn't search packages: {e}"), x, y, text::BODY, FontWeight::Regular, t.danger);
+                    ui.draw_text(
+                        &format!("Couldn't search packages: {e}"),
+                        x,
+                        y,
+                        text::BODY,
+                        FontWeight::Regular,
+                        t.danger,
+                    );
                     y += 30.0;
                 }
                 Some((sq, None)) if *sq == q => {
@@ -660,7 +1000,13 @@ impl Osmium {
                 _ => {
                     let label = format!("Search all Fedora packages for “{q}”");
                     let bw = ui.glyph_button_width(&label);
-                    if ui.glyph_button("pkgsearch", Glyph::Search, &label, Rect::new(x - 8.0, y, bw, 32.0), true) {
+                    if ui.glyph_button(
+                        "pkgsearch",
+                        Glyph::Search,
+                        &label,
+                        Rect::new(x - 8.0, y, bw, 32.0),
+                        true,
+                    ) {
                         let (tx, rx) = channel();
                         let qq = q.clone();
                         std::thread::spawn(move || {
@@ -686,7 +1032,12 @@ impl Osmium {
         let cw = (r.w - gap * (cols - 1) as f32) / cols as f32;
         let clip = ui.clip_rect();
         for (n, &i) in list.iter().enumerate() {
-            let cr = Rect::new(r.x + (n % cols) as f32 * (cw + gap), r.y + (n / cols) as f32 * (CARD_H + gap), cw, CARD_H);
+            let cr = Rect::new(
+                r.x + (n % cols) as f32 * (cw + gap),
+                r.y + (n / cols) as f32 * (CARD_H + gap),
+                cw,
+                CARD_H,
+            );
             if let Some(c) = clip
                 && (cr.bottom() < c.y || cr.y > c.bottom())
             {
@@ -709,15 +1060,36 @@ impl Osmium {
         }
         let tx = ir.right() + space::M;
         let tw = r.right() - tx - space::M;
-        ui.text_in(&a.name, Rect::new(tx, r.y + 16.0, tw, 22.0), text::BODY, FontWeight::Semibold, t.text, false);
-        ui.text_in(&a.summary, Rect::new(tx, r.y + 38.0, tw, 20.0), text::SMALL, FontWeight::Regular, t.text_dim, false);
+        ui.text_in(
+            &a.name,
+            Rect::new(tx, r.y + 16.0, tw, 22.0),
+            text::BODY,
+            FontWeight::Semibold,
+            t.text,
+            false,
+        );
+        ui.text_in(
+            &a.summary,
+            Rect::new(tx, r.y + 38.0, tw, 20.0),
+            text::SMALL,
+            FontWeight::Regular,
+            t.text_dim,
+            false,
+        );
         let (tag, color) = match self.status(&a) {
             Status::Installed => ("Installed".to_string(), t.success),
             Status::Pending => ("After restart".to_string(), t.text_dim),
             Status::Busy => ("Working…".to_string(), t.accent),
             Status::Available => (a.source.label().to_string(), t.text_faint),
         };
-        ui.draw_text(&tag, tx, r.y + 62.0, text::CAPTION, FontWeight::Medium, color);
+        ui.draw_text(
+            &tag,
+            tx,
+            r.y + 62.0,
+            text::CAPTION,
+            FontWeight::Medium,
+            color,
+        );
         if clicked {
             self.go(Page::Details(i));
         }
@@ -725,7 +1097,9 @@ impl Osmium {
 
     fn details(&mut self, ui: &mut Ui, r: Rect, i: usize) {
         let t = ui.theme.clone();
-        let Some(a) = self.apps.get(i).cloned() else { return };
+        let Some(a) = self.apps.get(i).cloned() else {
+            return;
+        };
         let key = "details";
         let est = ui.mem_content(key).unwrap_or(r.h);
         let off = ui.scroll_update(key, r, est);
@@ -741,8 +1115,19 @@ impl Osmium {
         }
         let tx = ir.right() + space::XL;
         ui.draw_text(&a.name, tx, y + 6.0, text::TITLE1, FontWeight::Bold, t.text);
-        let by = if a.developer.is_empty() { a.source.label().to_string() } else { format!("{} · {}", a.developer, a.source.label()) };
-        ui.draw_text(&by, tx, y + 48.0, text::BODY, FontWeight::Regular, t.text_dim);
+        let by = if a.developer.is_empty() {
+            a.source.label().to_string()
+        } else {
+            format!("{} · {}", a.developer, a.source.label())
+        };
+        ui.draw_text(
+            &by,
+            tx,
+            y + 48.0,
+            text::BODY,
+            FontWeight::Regular,
+            t.text_dim,
+        );
         // Actions.
         let st = self.status(&a);
         let mut bx = tx;
@@ -750,27 +1135,61 @@ impl Osmium {
         match st {
             Status::Available => {
                 let bw = ui.button_width("Install").max(120.0);
-                if ui.button_at("Install", Rect::new(bx, bby, bw, size::CONTROL), ButtonKind::Primary, true) {
+                if ui.button_at(
+                    "Install",
+                    Rect::new(bx, bby, bw, size::CONTROL),
+                    ButtonKind::Primary,
+                    true,
+                ) {
                     self.install(&a);
                 }
             }
             Status::Busy => {
-                let label = self.running.as_ref().filter(|r| r.job.subject() == Some(a.package.as_str())).map(|r| r.job.label()).unwrap_or_else(|| "Waiting".into());
-                ui.draw_text(&format!("{label}…"), bx, bby + 10.0, text::BODY, FontWeight::Medium, t.accent);
+                let label = self
+                    .running
+                    .as_ref()
+                    .filter(|r| r.job.subject() == Some(a.package.as_str()))
+                    .map(|r| r.job.label())
+                    .unwrap_or_else(|| "Waiting".into());
+                ui.draw_text(
+                    &format!("{label}…"),
+                    bx,
+                    bby + 10.0,
+                    text::BODY,
+                    FontWeight::Medium,
+                    t.accent,
+                );
             }
             Status::Installed => {
                 let bw = ui.button_width("Open").max(110.0);
-                if ui.button_at("Open", Rect::new(bx, bby, bw, size::CONTROL), ButtonKind::Primary, true) {
+                if ui.button_at(
+                    "Open",
+                    Rect::new(bx, bby, bw, size::CONTROL),
+                    ButtonKind::Primary,
+                    true,
+                ) {
                     self.open(&a);
                 }
                 bx += bw + space::S;
                 let rw = ui.button_width("Remove");
-                if ui.button_at("Remove", Rect::new(bx, bby, rw, size::CONTROL), ButtonKind::Secondary, true) {
+                if ui.button_at(
+                    "Remove",
+                    Rect::new(bx, bby, rw, size::CONTROL),
+                    ButtonKind::Secondary,
+                    true,
+                ) {
                     self.confirm_remove = Some(self.remove_job(&a));
                 }
             }
             Status::Pending => {
-                ui.draw_text("Takes effect after a restart.", bx, bby + 10.0, text::BODY, FontWeight::Medium, t.text_dim);
+                ui.draw_text(
+                    "Takes effect after a restart.",
+                    bx,
+                    bby + 10.0,
+                    text::BODY,
+                    FontWeight::Medium,
+                    t.text_dim,
+                );
             }
         }
         y += 140.0;
@@ -781,7 +1200,14 @@ impl Osmium {
             let indent = if p.starts_with('•') { 16.0 } else { 0.0 };
             let lines = ui.wrap(p, iw - indent, text::BODY, FontWeight::Regular);
             for l in lines {
-                ui.draw_text(&l, x + indent, y, text::BODY, FontWeight::Regular, t.text_dim);
+                ui.draw_text(
+                    &l,
+                    x + indent,
+                    y,
+                    text::BODY,
+                    FontWeight::Regular,
+                    t.text_dim,
+                );
                 y += 22.0;
             }
             y += if p.starts_with('•') { 2.0 } else { 10.0 };
@@ -790,10 +1216,13 @@ impl Osmium {
         // Facts.
         let facts = [
             ("Package", a.package.clone()),
-            ("Source", match a.source {
-                Source::Fedora => "Fedora, layered onto Ferrite".to_string(),
-                Source::Flathub => "Flathub, sandboxed".to_string(),
-            }),
+            (
+                "Source",
+                match a.source {
+                    Source::Fedora => "Fedora, layered onto Ferrite".to_string(),
+                    Source::Flathub => "Flathub, sandboxed".to_string(),
+                },
+            ),
             ("License", a.license.clone()),
             ("Website", a.homepage.clone()),
         ];
@@ -802,12 +1231,31 @@ impl Osmium {
         let ch = rows.len() as f32 * 40.0;
         ui.fill(Rect::new(card.x, card.y, card.w, ch), radius::L, t.surface);
         for (n, (k, v)) in rows.iter().enumerate() {
-            let rr = Rect::new(card.x + space::L, card.y + n as f32 * 40.0, card.w - 2.0 * space::L, 40.0);
+            let rr = Rect::new(
+                card.x + space::L,
+                card.y + n as f32 * 40.0,
+                card.w - 2.0 * space::L,
+                40.0,
+            );
             if n > 0 {
                 ui.fill(Rect::new(rr.x, rr.y, rr.w, 1.0), 0.0, t.separator);
             }
-            ui.text_in(k, Rect::new(rr.x, rr.y, 140.0, rr.h), text::BODY, FontWeight::Regular, t.text_dim, false);
-            ui.text_in(v, Rect::new(rr.x + 140.0, rr.y, rr.w - 140.0, rr.h), text::BODY, FontWeight::Regular, t.text, false);
+            ui.text_in(
+                k,
+                Rect::new(rr.x, rr.y, 140.0, rr.h),
+                text::BODY,
+                FontWeight::Regular,
+                t.text_dim,
+                false,
+            );
+            ui.text_in(
+                v,
+                Rect::new(rr.x + 140.0, rr.y, rr.w - 140.0, rr.h),
+                text::BODY,
+                FontWeight::Regular,
+                t.text,
+                false,
+            );
         }
         y += ch + pad;
         ui.clip_text(None);
@@ -823,13 +1271,22 @@ impl Osmium {
             .filter(|&i| {
                 let a = &self.apps[i];
                 match a.source {
-                    Source::Fedora => self.state.layered.contains(&a.package) || self.state.flatpaks.contains(&a.package),
+                    Source::Fedora => {
+                        self.state.layered.contains(&a.package)
+                            || self.state.flatpaks.contains(&a.package)
+                    }
                     Source::Flathub => self.state.flatpaks.contains(&a.package),
                 }
             })
             .collect();
         let others: Vec<String> = {
-            let mut v: Vec<String> = self.state.layered.iter().filter(|p| !self.apps.iter().any(|a| &a.package == *p)).cloned().collect();
+            let mut v: Vec<String> = self
+                .state
+                .layered
+                .iter()
+                .filter(|p| !self.apps.iter().any(|a| &a.package == *p))
+                .cloned()
+                .collect();
             v.sort();
             v
         };
@@ -841,27 +1298,68 @@ impl Osmium {
         let x = r.x + pad;
         let iw = r.w - 2.0 * pad;
         let mut y = r.y + pad - off;
-        self.heading(ui, x, y, "Installed", "What you added on top of Ferrite. It stays through system updates.");
+        self.heading(
+            ui,
+            x,
+            y,
+            "Installed",
+            "What you added on top of Ferrite. It stays through system updates.",
+        );
         y += 70.0;
         if list.is_empty() && others.is_empty() {
-            ui.scope(Rect::new(x, y, iw, 220.0), |ui| ui.empty_state("Nothing added yet", "Apps you install from Osmium, or with `dnf install`, show up here."));
+            ui.scope(Rect::new(x, y, iw, 220.0), |ui| {
+                ui.empty_state(
+                    "Nothing added yet",
+                    "Apps you install from Osmium, or with `dnf install`, show up here.",
+                )
+            });
             y += 220.0;
         }
         y = self.cards(ui, Rect::new(x, y, iw, 0.0), &list);
         if !others.is_empty() {
             y += space::L;
-            ui.draw_text("Other packages", x, y, text::TITLE3, FontWeight::Semibold, t.text);
+            ui.draw_text(
+                "Other packages",
+                x,
+                y,
+                text::TITLE3,
+                FontWeight::Semibold,
+                t.text,
+            );
             y += 40.0;
             for name in others {
                 let row = Rect::new(x, y, iw, 44.0);
-                ui.fill(Rect::new(row.x, row.bottom() - 1.0, row.w, 1.0), 0.0, t.separator);
-                ui.glyph(Glyph::Package, Rect::new(row.x + 4.0, row.y + 12.0, 20.0, 20.0), t.text_dim);
-                ui.draw_text(&name, row.x + 40.0, row.y + 12.0, text::BODY, FontWeight::Medium, t.text);
-                let br = Rect::new(row.right() - 110.0, row.y + (row.h - size::CONTROL_S) / 2.0, 110.0, size::CONTROL_S);
+                ui.fill(
+                    Rect::new(row.x, row.bottom() - 1.0, row.w, 1.0),
+                    0.0,
+                    t.separator,
+                );
+                ui.glyph(
+                    Glyph::Package,
+                    Rect::new(row.x + 4.0, row.y + 12.0, 20.0, 20.0),
+                    t.text_dim,
+                );
+                ui.draw_text(
+                    &name,
+                    row.x + 40.0,
+                    row.y + 12.0,
+                    text::BODY,
+                    FontWeight::Medium,
+                    t.text,
+                );
+                let br = Rect::new(
+                    row.right() - 110.0,
+                    row.y + (row.h - size::CONTROL_S) / 2.0,
+                    110.0,
+                    size::CONTROL_S,
+                );
                 if self.busy_with(&name) {
                     ui.text_center("Working…", br, text::SMALL, FontWeight::Medium, t.text_dim);
                 } else if ui.button_at("Remove", br, ButtonKind::Secondary, true) {
-                    self.confirm_remove = Some(Job::RemoveRpm { name: name.clone(), layered: true });
+                    self.confirm_remove = Some(Job::RemoveRpm {
+                        name: name.clone(),
+                        layered: true,
+                    });
                 }
                 y += 44.0;
             }
@@ -882,44 +1380,110 @@ impl Osmium {
         y += 76.0;
         let card = Rect::new(x, y, iw, 150.0);
         ui.fill(card, radius::L, t.surface);
-        ui.glyph(Glyph::Disk, Rect::new(card.x + space::L, card.y + space::L, 28.0, 28.0), t.accent);
-        let ver = if self.state.version.is_empty() { "Ferrite".to_string() } else { format!("Ferrite {}", self.state.version) };
-        ui.draw_text(&ver, card.x + 64.0, card.y + space::L - 2.0, text::TITLE3, FontWeight::Semibold, t.text);
+        ui.glyph(
+            Glyph::Disk,
+            Rect::new(card.x + space::L, card.y + space::L, 28.0, 28.0),
+            t.accent,
+        );
+        let ver = if self.state.version.is_empty() {
+            "Ferrite".to_string()
+        } else {
+            format!("Ferrite {}", self.state.version)
+        };
+        ui.draw_text(
+            &ver,
+            card.x + 64.0,
+            card.y + space::L - 2.0,
+            text::TITLE3,
+            FontWeight::Semibold,
+            t.text,
+        );
         if !self.state.image.is_empty() {
-            ui.text_in(&self.state.image, Rect::new(card.x + 64.0, card.y + space::L + 26.0, card.w - 80.0, 18.0), text::CAPTION, FontWeight::Regular, t.text_faint, false);
+            ui.text_in(
+                &self.state.image,
+                Rect::new(card.x + 64.0, card.y + space::L + 26.0, card.w - 80.0, 18.0),
+                text::CAPTION,
+                FontWeight::Regular,
+                t.text_faint,
+                false,
+            );
         }
-        let checking = self.running.as_ref().is_some_and(|r| r.job == Job::CheckUpdates);
+        let checking = self
+            .running
+            .as_ref()
+            .is_some_and(|r| r.job == Job::CheckUpdates);
         let updating = self.running.as_ref().is_some_and(|r| r.job == Job::Update);
         let (status, color) = if checking {
             ("Checking…".to_string(), t.text_dim)
         } else if updating {
-            ("Downloading and preparing the update…".to_string(), t.text_dim)
+            (
+                "Downloading and preparing the update…".to_string(),
+                t.text_dim,
+            )
         } else if self.state.restart_pending {
-            ("An update is ready. Restart to finish.".to_string(), t.accent)
+            (
+                "An update is ready. Restart to finish.".to_string(),
+                t.accent,
+            )
         } else {
             match &self.updates {
                 None => ("Not checked yet".to_string(), t.text_dim),
-                Some(Ok(m)) => (m.clone(), if m.starts_with("Everything") { t.success } else { t.accent }),
+                Some(Ok(m)) => (
+                    m.clone(),
+                    if m.starts_with("Everything") {
+                        t.success
+                    } else {
+                        t.accent
+                    },
+                ),
                 Some(Err(e)) => (e.clone(), t.danger),
             }
         };
-        ui.text_in(&status, Rect::new(card.x + 64.0, card.y + 74.0, card.w - 80.0, 22.0), text::BODY, FontWeight::Medium, color, false);
+        ui.text_in(
+            &status,
+            Rect::new(card.x + 64.0, card.y + 74.0, card.w - 80.0, 22.0),
+            text::BODY,
+            FontWeight::Medium,
+            color,
+            false,
+        );
         let available = matches!(&self.updates, Some(Ok(m)) if !m.starts_with("Everything"));
         let by = card.bottom() - space::L - size::CONTROL_S;
         let mut bx = card.x + 64.0;
         let cw = ui.button_width("Check again");
-        if ui.button_at(if self.updates.is_none() { "Check now" } else { "Check again" }, Rect::new(bx, by, cw, size::CONTROL_S), ButtonKind::Secondary, !checking && !updating) {
+        if ui.button_at(
+            if self.updates.is_none() {
+                "Check now"
+            } else {
+                "Check again"
+            },
+            Rect::new(bx, by, cw, size::CONTROL_S),
+            ButtonKind::Secondary,
+            !checking && !updating,
+        ) {
             self.enqueue(Job::CheckUpdates);
         }
         bx += cw + space::S;
         if available && !self.state.restart_pending {
             let uw = ui.button_width("Download update");
-            if ui.button_at("Download update", Rect::new(bx, by, uw, size::CONTROL_S), ButtonKind::Primary, !updating) {
+            if ui.button_at(
+                "Download update",
+                Rect::new(bx, by, uw, size::CONTROL_S),
+                ButtonKind::Primary,
+                !updating,
+            ) {
                 self.enqueue(Job::Update);
             }
         }
         y += card.h + space::XL;
-        ui.draw_text("From a terminal: ferrite update", x, y, text::SMALL, FontWeight::Regular, t.text_faint);
+        ui.draw_text(
+            "From a terminal: ferrite update",
+            x,
+            y,
+            text::SMALL,
+            FontWeight::Regular,
+            t.text_faint,
+        );
     }
 }
 
@@ -935,7 +1499,9 @@ fn demo() -> Osmium {
         name: name.into(),
         summary: summary.into(),
         description: vec![
-            format!("{name} is free software, packaged by the Fedora community and tested on Ferrite."),
+            format!(
+                "{name} is free software, packaged by the Fedora community and tested on Ferrite."
+            ),
             "• Works with the files you already have".into(),
             "• Keeps working after system updates".into(),
         ],
@@ -948,14 +1514,70 @@ fn demo() -> Osmium {
         desktop_id: String::new(),
     };
     o.apps = vec![
-        mk("org.mozilla.firefox", "Firefox", "firefox", "Fast, private and safe web browser", &["Network", "WebBrowser"], Source::Fedora),
-        mk("org.gimp.GIMP", "GIMP", "gimp", "Create images and edit photographs", &["Graphics"], Source::Fedora),
-        mk("org.inkscape.Inkscape", "Inkscape", "inkscape", "Vector graphics editor", &["Graphics"], Source::Fedora),
-        mk("org.blender.Blender", "Blender", "blender", "3D modelling, animation and rendering", &["Graphics", "3DGraphics"], Source::Fedora),
-        mk("org.kde.krita", "Krita", "krita", "Digital painting", &["Graphics"], Source::Fedora),
-        mk("io.mpv.Mpv", "mpv", "mpv", "A free, open source, and cross-platform media player", &["AudioVideo"], Source::Fedora),
-        mk("org.mozilla.Thunderbird", "Thunderbird", "thunderbird", "Email, calendar and chat", &["Network", "Email"], Source::Fedora),
-        mk("org.keepassxc.KeePassXC", "KeePassXC", "keepassxc", "Password manager", &["Utility"], Source::Fedora),
+        mk(
+            "org.mozilla.firefox",
+            "Firefox",
+            "firefox",
+            "Fast, private and safe web browser",
+            &["Network", "WebBrowser"],
+            Source::Fedora,
+        ),
+        mk(
+            "org.gimp.GIMP",
+            "GIMP",
+            "gimp",
+            "Create images and edit photographs",
+            &["Graphics"],
+            Source::Fedora,
+        ),
+        mk(
+            "org.inkscape.Inkscape",
+            "Inkscape",
+            "inkscape",
+            "Vector graphics editor",
+            &["Graphics"],
+            Source::Fedora,
+        ),
+        mk(
+            "org.blender.Blender",
+            "Blender",
+            "blender",
+            "3D modelling, animation and rendering",
+            &["Graphics", "3DGraphics"],
+            Source::Fedora,
+        ),
+        mk(
+            "org.kde.krita",
+            "Krita",
+            "krita",
+            "Digital painting",
+            &["Graphics"],
+            Source::Fedora,
+        ),
+        mk(
+            "io.mpv.Mpv",
+            "mpv",
+            "mpv",
+            "A free, open source, and cross-platform media player",
+            &["AudioVideo"],
+            Source::Fedora,
+        ),
+        mk(
+            "org.mozilla.Thunderbird",
+            "Thunderbird",
+            "thunderbird",
+            "Email, calendar and chat",
+            &["Network", "Email"],
+            Source::Fedora,
+        ),
+        mk(
+            "org.keepassxc.KeePassXC",
+            "KeePassXC",
+            "keepassxc",
+            "Password manager",
+            &["Utility"],
+            Source::Fedora,
+        ),
     ];
     o.state.rpms.insert("firefox".into());
     o.state.layered.insert("firefox".into());
@@ -987,7 +1609,12 @@ fn main() {
         let _ = ferrite_ui::render_png(&mut app, 1200, 760, &dir.join("osmium-installed.png"));
         return;
     }
-    let options = WindowOptions { title: "Osmium".into(), app_id: "org.ferrite.Osmium".into(), size: (1200, 760), fullscreen: false };
+    let options = WindowOptions {
+        title: "Osmium".into(),
+        app_id: "org.ferrite.Osmium".into(),
+        size: (1200, 760),
+        fullscreen: false,
+    };
     if let Err(e) = ferrite_ui::run(Box::new(Osmium::new()), options) {
         eprintln!("osmium: {e}");
         std::process::exit(1);

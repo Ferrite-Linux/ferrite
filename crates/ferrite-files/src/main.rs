@@ -47,12 +47,27 @@ enum Location {
 }
 
 enum Dialog {
-    Rename { path: PathBuf, name: String, first: bool },
-    NewFolder { name: String, first: bool },
-    Properties { path: PathBuf, size: Option<u64>, rx: Option<Receiver<u64>> },
+    Rename {
+        path: PathBuf,
+        name: String,
+        first: bool,
+    },
+    NewFolder {
+        name: String,
+        first: bool,
+    },
+    Properties {
+        path: PathBuf,
+        size: Option<u64>,
+        rx: Option<Receiver<u64>>,
+    },
     ConfirmDelete(Vec<PathBuf>),
     ConfirmEmpty,
-    OpenWith { path: PathBuf, apps: Vec<ferrite_desktop::DesktopApp>, always: bool },
+    OpenWith {
+        path: PathBuf,
+        apps: Vec<ferrite_desktop::DesktopApp>,
+        always: bool,
+    },
 }
 
 /// A copy or move running in the background.
@@ -171,11 +186,17 @@ impl Files {
                 }
             }
             Location::Trash => {
-                self.dir_stamp = std::fs::metadata(trash::dir().join("files")).ok().and_then(|m| modified(&m));
+                self.dir_stamp = std::fs::metadata(trash::dir().join("files"))
+                    .ok()
+                    .and_then(|m| modified(&m));
                 for t in trash::list() {
                     let meta = std::fs::symlink_metadata(&t.path).ok();
                     v.push(Entry {
-                        name: t.original.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+                        name: t
+                            .original
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_default(),
                         path: t.path.clone(),
                         dir: meta.as_ref().is_some_and(|m| m.is_dir()),
                         size: meta.as_ref().map(|m| m.len()).unwrap_or(0),
@@ -199,13 +220,18 @@ impl Files {
                 Sort::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
                 Sort::Size => a.size.cmp(&b.size),
                 Sort::Modified => a.modified.cmp(&b.modified),
-                Sort::Kind => ferrite_desktop::kind_name(&a.path, a.dir).cmp(&ferrite_desktop::kind_name(&b.path, b.dir)),
+                Sort::Kind => ferrite_desktop::kind_name(&a.path, a.dir)
+                    .cmp(&ferrite_desktop::kind_name(&b.path, b.dir)),
             };
             b.dir.cmp(&a.dir).then(o)
         });
         if self.descending {
             // Folders stay first.
-            let split = self.entries.iter().position(|e| !e.dir).unwrap_or(self.entries.len());
+            let split = self
+                .entries
+                .iter()
+                .position(|e| !e.dir)
+                .unwrap_or(self.entries.len());
             self.entries[..split].reverse();
             self.entries[split..].reverse();
         }
@@ -216,7 +242,10 @@ impl Files {
         self.entries
             .iter()
             .enumerate()
-            .filter(|(_, e)| (self.show_hidden || !e.hidden) && (q.is_empty() || e.name.to_lowercase().contains(&q)))
+            .filter(|(_, e)| {
+                (self.show_hidden || !e.hidden)
+                    && (q.is_empty() || e.name.to_lowercase().contains(&q))
+            })
             .map(|(i, _)| i)
             .collect()
     }
@@ -261,7 +290,11 @@ impl Files {
     }
 
     fn selection(&self) -> Vec<PathBuf> {
-        self.entries.iter().filter(|e| self.selected.contains(&e.path)).map(|e| e.path.clone()).collect()
+        self.entries
+            .iter()
+            .filter(|e| self.selected.contains(&e.path))
+            .map(|e| e.path.clone())
+            .collect()
     }
 
     fn open(&mut self, path: &Path) {
@@ -286,13 +319,23 @@ impl Files {
             match trash::trash(p) {
                 Ok(()) => n += 1,
                 Err(e) => {
-                    self.say(format!("Couldn't move {} to the Trash: {e}", p.display()), true);
+                    self.say(
+                        format!("Couldn't move {} to the Trash: {e}", p.display()),
+                        true,
+                    );
                     self.reload();
                     return;
                 }
             }
         }
-        self.say(if n == 1 { "Moved to the Trash".to_string() } else { format!("Moved {n} items to the Trash") }, false);
+        self.say(
+            if n == 1 {
+                "Moved to the Trash".to_string()
+            } else {
+                format!("Moved {n} items to the Trash")
+            },
+            false,
+        );
         self.reload();
     }
 
@@ -307,11 +350,17 @@ impl Files {
         for t in &items {
             match trash::restore(t) {
                 Ok(_) => n += 1,
-                Err(e) => self.say(format!("Couldn't restore {}: {e}", t.original.display()), true),
+                Err(e) => self.say(
+                    format!("Couldn't restore {}: {e}", t.original.display()),
+                    true,
+                ),
             }
         }
         if n > 0 {
-            self.say(format!("Restored {n} item{}", if n == 1 { "" } else { "s" }), false);
+            self.say(
+                format!("Restored {n} item{}", if n == 1 { "" } else { "s" }),
+                false,
+            );
         }
         self.reload();
     }
@@ -320,12 +369,20 @@ impl Files {
         let Some(dest) = self.dir().map(Path::to_path_buf) else {
             return;
         };
-        let paths: Vec<PathBuf> = uris.iter().filter_map(|u| ferrite_desktop::uri_to_path(u)).collect();
+        let paths: Vec<PathBuf> = uris
+            .iter()
+            .filter_map(|u| ferrite_desktop::uri_to_path(u))
+            .collect();
         if paths.is_empty() || self.job.is_some() {
             return;
         }
         let (tx, rx) = channel();
-        let label = format!("{} {} item{}", if cut { "Moving" } else { "Copying" }, paths.len(), if paths.len() == 1 { "" } else { "s" });
+        let label = format!(
+            "{} {} item{}",
+            if cut { "Moving" } else { "Copying" },
+            paths.len(),
+            if paths.len() == 1 { "" } else { "s" }
+        );
         std::thread::spawn(move || {
             let mut n = 0;
             for p in paths {
@@ -339,7 +396,11 @@ impl Files {
                     let _ = tx.send(Err("Can't put a folder inside itself".into()));
                     return;
                 }
-                let r = if cut { ferrite_desktop::move_path(&p, &to) } else { ferrite_desktop::copy_recursive(&p, &to) };
+                let r = if cut {
+                    ferrite_desktop::move_path(&p, &to)
+                } else {
+                    ferrite_desktop::copy_recursive(&p, &to)
+                };
                 if let Err(e) = r {
                     let _ = tx.send(Err(format!("{name}: {e}")));
                     return;
@@ -357,9 +418,17 @@ impl Files {
         };
         let home = ferrite_ui::picker::home();
         let (mut base, rest, root_label) = if dir.starts_with(&home) {
-            (home.clone(), dir.strip_prefix(&home).unwrap().to_path_buf(), "Home".to_string())
+            (
+                home.clone(),
+                dir.strip_prefix(&home).unwrap().to_path_buf(),
+                "Home".to_string(),
+            )
         } else {
-            (PathBuf::from("/"), dir.strip_prefix("/").unwrap_or(dir).to_path_buf(), "Computer".to_string())
+            (
+                PathBuf::from("/"),
+                dir.strip_prefix("/").unwrap_or(dir).to_path_buf(),
+                "Computer".to_string(),
+            )
         };
         let mut v = vec![(root_label, base.clone())];
         for c in rest.components() {
@@ -374,7 +443,10 @@ impl App for Files {
     fn title(&self) -> Option<String> {
         Some(match &self.loc {
             Location::Trash => "Trash".into(),
-            Location::Dir(d) => d.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Computer".into()),
+            Location::Dir(d) => d
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "Computer".into()),
         })
     }
 
@@ -384,14 +456,19 @@ impl App for Files {
             && let Ok(r) = job.rx.try_recv()
         {
             match r {
-                Ok(n) => self.say(format!("Done: {n} item{}", if n == 1 { "" } else { "s" }), false),
+                Ok(n) => self.say(
+                    format!("Done: {n} item{}", if n == 1 { "" } else { "s" }),
+                    false,
+                ),
                 Err(e) => self.say(e, true),
             }
             self.job = None;
             self.reload();
             redraw = true;
         }
-        if let Some(Dialog::Properties { size, rx: Some(rx), .. }) = &mut self.dialog
+        if let Some(Dialog::Properties {
+            size, rx: Some(rx), ..
+        }) = &mut self.dialog
             && let Ok(n) = rx.try_recv()
         {
             *size = Some(n);
@@ -402,19 +479,28 @@ impl App for Files {
             self.last_check = Instant::now();
             let stamp = match &self.loc {
                 Location::Dir(d) => std::fs::metadata(d).ok().and_then(|m| modified(&m)),
-                Location::Trash => std::fs::metadata(trash::dir().join("files")).ok().and_then(|m| modified(&m)),
+                Location::Trash => std::fs::metadata(trash::dir().join("files"))
+                    .ok()
+                    .and_then(|m| modified(&m)),
             };
             if stamp != self.dir_stamp {
                 self.reload();
                 redraw = true;
             }
             let d = drives::list();
-            if d.iter().map(|d| (&d.device, &d.mount)).ne(self.drives.iter().map(|d| (&d.device, &d.mount))) {
+            if d.iter()
+                .map(|d| (&d.device, &d.mount))
+                .ne(self.drives.iter().map(|d| (&d.device, &d.mount)))
+            {
                 self.drives = d;
                 redraw = true;
             }
         }
-        if self.message.as_ref().is_some_and(|m| m.2.elapsed().as_secs() >= 4) {
+        if self
+            .message
+            .as_ref()
+            .is_some_and(|m| m.2.elapsed().as_secs() >= 4)
+        {
             self.message = None;
             redraw = true;
         }
@@ -431,7 +517,9 @@ impl App for Files {
         if !ui.overlay_open() && self.dialog.is_none() {
             let typing = ui.mem.focus == Some(ferrite_ui::ui::id("search"));
             let k = |k: Key| ui.input.key(k);
-            if k(Key::Backspace) && !typing || ui.input.keys.contains(&Key::Left) && ui.input.mods.alt {
+            if k(Key::Backspace) && !typing
+                || ui.input.keys.contains(&Key::Left) && ui.input.mods.alt
+            {
                 self.go_back();
             }
             if k(Key::F5) {
@@ -453,14 +541,25 @@ impl App for Files {
                 if ui.input.ctrl('c') || ui.input.ctrl('x') {
                     let sel = self.selection();
                     if !sel.is_empty() && self.loc != Location::Trash {
-                        ui.mem.clipboard_out = Some(Clip::Files { paths: sel, cut: ui.input.ctrl('x') });
-                        self.say(if ui.input.ctrl('x') { "Cut — paste to move" } else { "Copied" }, false);
+                        ui.mem.clipboard_out = Some(Clip::Files {
+                            paths: sel,
+                            cut: ui.input.ctrl('x'),
+                        });
+                        self.say(
+                            if ui.input.ctrl('x') {
+                                "Cut — paste to move"
+                            } else {
+                                "Copied"
+                            },
+                            false,
+                        );
                     }
                 }
                 if let Some(p) = ui.input.paste.clone()
-                    && !p.uris.is_empty() {
-                        self.paste(&p.uris, p.cut);
-                    }
+                    && !p.uris.is_empty()
+                {
+                    self.paste(&p.uris, p.cut);
+                }
                 if k(Key::Delete) {
                     if self.loc == Location::Trash || ui.input.mods.shift {
                         let sel = self.selection();
@@ -474,11 +573,21 @@ impl App for Files {
                 if k(Key::F2)
                     && let Some(p) = self.selection().first()
                 {
-                    let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    self.dialog = Some(Dialog::Rename { path: p.clone(), name, first: true });
+                    let name = p
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_default();
+                    self.dialog = Some(Dialog::Rename {
+                        path: p.clone(),
+                        name,
+                        first: true,
+                    });
                 }
                 if ui.input.ctrl('n') && ui.input.mods.shift && self.dir().is_some() {
-                    self.dialog = Some(Dialog::NewFolder { name: "New folder".into(), first: true });
+                    self.dialog = Some(Dialog::NewFolder {
+                        name: "New folder".into(),
+                        first: true,
+                    });
                 }
                 if k(Key::Enter) {
                     let sel = self.selection();
@@ -487,11 +596,20 @@ impl App for Files {
                     }
                 }
                 // Arrow keys move the selection.
-                let cols = if self.grid { ((content.w - 2.0 * space::L) / TILE.0).floor().max(1.0) as isize } else { 1 };
-                let step = [(Key::Right, 1), (Key::Left, -1), (Key::Down, cols), (Key::Up, -cols)]
-                    .into_iter()
-                    .find(|(key, _)| ui.input.key(*key) && !(ui.input.mods.alt))
-                    .map(|(_, s)| s);
+                let cols = if self.grid {
+                    ((content.w - 2.0 * space::L) / TILE.0).floor().max(1.0) as isize
+                } else {
+                    1
+                };
+                let step = [
+                    (Key::Right, 1),
+                    (Key::Left, -1),
+                    (Key::Down, cols),
+                    (Key::Up, -cols),
+                ]
+                .into_iter()
+                .find(|(key, _)| ui.input.key(*key) && !(ui.input.mods.alt))
+                .map(|(_, s)| s);
                 if let Some(step) = step
                     && !vis.is_empty()
                 {
@@ -528,11 +646,23 @@ impl App for Files {
         let b = ferrite_ui::widgets::ICON_BUTTON;
         let by = (TOOLBAR - b) / 2.0;
         let mut x = tb.x + space::S;
-        if ui.icon_button("back", Glyph::ChevronLeft, Rect::new(x, by, b, b), false, !self.back.is_empty()) {
+        if ui.icon_button(
+            "back",
+            Glyph::ChevronLeft,
+            Rect::new(x, by, b, b),
+            false,
+            !self.back.is_empty(),
+        ) {
             self.go_back();
         }
         x += b + 2.0;
-        if ui.icon_button("fwd", Glyph::ChevronRight, Rect::new(x, by, b, b), false, !self.forward.is_empty()) {
+        if ui.icon_button(
+            "fwd",
+            Glyph::ChevronRight,
+            Rect::new(x, by, b, b),
+            false,
+            !self.forward.is_empty(),
+        ) {
             self.go_forward();
         }
         x += b + space::S;
@@ -540,11 +670,17 @@ impl App for Files {
         let search_w = 220.0;
         let right_x = w - space::S - 2.0 * (b + 2.0) - search_w - space::S;
         let crumbs = self.breadcrumbs();
-        let widths: Vec<f32> = crumbs.iter().map(|(n, _)| ui.measure(n, text::BODY, FontWeight::Medium).0 + 2.0 * space::S).collect();
+        let widths: Vec<f32> = crumbs
+            .iter()
+            .map(|(n, _)| ui.measure(n, text::BODY, FontWeight::Medium).0 + 2.0 * space::S)
+            .collect();
         let sep = 14.0;
         // Keep the last crumbs that fit.
         let mut start = 0;
-        while start + 1 < crumbs.len() && widths[start..].iter().sum::<f32>() + sep * (crumbs.len() - start) as f32 > right_x - x {
+        while start + 1 < crumbs.len()
+            && widths[start..].iter().sum::<f32>() + sep * (crumbs.len() - start) as f32
+                > right_x - x
+        {
             start += 1;
         }
         for (i, (name, path)) in crumbs.iter().enumerate().skip(start) {
@@ -554,13 +690,28 @@ impl App for Files {
             if hovered && !last {
                 ui.fill(r, radius::M, t.surface_hover);
             }
-            ui.text_in(name, Rect::new(r.x + space::S, r.y, r.w - space::S, r.h), text::BODY, if last { FontWeight::Semibold } else { FontWeight::Medium }, if last { t.text } else { t.text_dim }, false);
+            ui.text_in(
+                name,
+                Rect::new(r.x + space::S, r.y, r.w - space::S, r.h),
+                text::BODY,
+                if last {
+                    FontWeight::Semibold
+                } else {
+                    FontWeight::Medium
+                },
+                if last { t.text } else { t.text_dim },
+                false,
+            );
             if clicked && !last && !path.as_os_str().is_empty() {
                 self.go(Location::Dir(path.clone()));
             }
             x += widths[i];
             if !last {
-                ui.glyph(Glyph::ChevronRight, Rect::new(x, by + 9.0, sep, sep), t.text_faint);
+                ui.glyph(
+                    Glyph::ChevronRight,
+                    Rect::new(x, by + 9.0, sep, sep),
+                    t.text_faint,
+                );
                 x += sep;
             }
         }
@@ -569,11 +720,22 @@ impl App for Files {
             ui.open_menu("view", Some((rx - 160.0, TOOLBAR - 4.0)));
         }
         rx -= b + 2.0;
-        if ui.icon_button("view", if self.grid { Glyph::List } else { Glyph::Grid }, Rect::new(rx, by, b, b), false, true) {
+        if ui.icon_button(
+            "view",
+            if self.grid { Glyph::List } else { Glyph::Grid },
+            Rect::new(rx, by, b, b),
+            false,
+            true,
+        ) {
             self.grid = !self.grid;
         }
         rx -= search_w + space::S;
-        ui.search_field("search", Rect::new(rx, by, search_w, b), &mut self.search, "Search this folder");
+        ui.search_field(
+            "search",
+            Rect::new(rx, by, search_w, b),
+            &mut self.search,
+            "Search this folder",
+        );
 
         // ---- sidebar ----
         self.draw_sidebar(ui, Rect::new(0.0, 0.0, SIDEBAR, h));
@@ -583,16 +745,38 @@ impl App for Files {
         let left = if let Some(job) = &self.job {
             format!("{}…", job.label)
         } else if n_sel > 0 {
-            let bytes: u64 = self.entries.iter().filter(|e| self.selected.contains(&e.path) && !e.dir).map(|e| e.size).sum();
-            format!("{n_sel} selected{}", if bytes > 0 { format!(" · {}", human_size(bytes)) } else { String::new() })
+            let bytes: u64 = self
+                .entries
+                .iter()
+                .filter(|e| self.selected.contains(&e.path) && !e.dir)
+                .map(|e| e.size)
+                .sum();
+            format!(
+                "{n_sel} selected{}",
+                if bytes > 0 {
+                    format!(" · {}", human_size(bytes))
+                } else {
+                    String::new()
+                }
+            )
         } else {
-            format!("{} item{}", vis.len(), if vis.len() == 1 { "" } else { "s" })
+            format!(
+                "{} item{}",
+                vis.len(),
+                if vis.len() == 1 { "" } else { "s" }
+            )
         };
         let right = match self.dir() {
-            Some(d) => free_space(d).map(|f| format!("{} free", human_size(f))).unwrap_or_default(),
+            Some(d) => free_space(d)
+                .map(|f| format!("{} free", human_size(f)))
+                .unwrap_or_default(),
             None => String::new(),
         };
-        ui.status_bar(Rect::new(SIDEBAR, h - 28.0, w - SIDEBAR, 28.0), &left, &right);
+        ui.status_bar(
+            Rect::new(SIDEBAR, h - 28.0, w - SIDEBAR, 28.0),
+            &left,
+            &right,
+        );
 
         // ---- menus and dialogs ----
         self.menus(ui);
@@ -605,8 +789,17 @@ impl App for Files {
 
 fn free_space(p: &Path) -> Option<u64> {
     // statvfs via `df` keeps us free of libc bindings.
-    let out = std::process::Command::new("df").args(["--output=avail", "-B1"]).arg(p).output().ok()?;
-    String::from_utf8_lossy(&out.stdout).lines().nth(1)?.trim().parse().ok()
+    let out = std::process::Command::new("df")
+        .args(["--output=avail", "-B1"])
+        .arg(p)
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .nth(1)?
+        .trim()
+        .parse()
+        .ok()
 }
 
 impl Files {
@@ -617,29 +810,63 @@ impl Files {
         let mut y = space::M;
         let ix = space::S;
         let iw = r.w - 2.0 * space::S;
-        ui.text_in("Files", Rect::new(ix + space::M, y, iw, 32.0), text::TITLE3, FontWeight::Semibold, t.text, false);
+        ui.text_in(
+            "Files",
+            Rect::new(ix + space::M, y, iw, 32.0),
+            text::TITLE3,
+            FontWeight::Semibold,
+            t.text,
+            false,
+        );
         y += 44.0;
         let cur = self.dir().map(Path::to_path_buf);
         for (label, g, path) in places() {
-            if ui.sidebar_item(&format!("place:{label}"), g, &label, Rect::new(ix, y, iw, 34.0), cur.as_ref() == Some(&path)) {
+            if ui.sidebar_item(
+                &format!("place:{label}"),
+                g,
+                &label,
+                Rect::new(ix, y, iw, 34.0),
+                cur.as_ref() == Some(&path),
+            ) {
                 self.go(Location::Dir(path));
             }
             y += 36.0;
         }
-        if ui.sidebar_item("place:trash", Glyph::Trash, "Trash", Rect::new(ix, y, iw, 34.0), self.loc == Location::Trash) {
+        if ui.sidebar_item(
+            "place:trash",
+            Glyph::Trash,
+            "Trash",
+            Rect::new(ix, y, iw, 34.0),
+            self.loc == Location::Trash,
+        ) {
             self.go(Location::Trash);
         }
         y += 36.0 + space::M;
         ui.sidebar_heading("Devices", Rect::new(ix, y, iw, 20.0));
         y += 24.0;
-        if ui.sidebar_item("place:/", Glyph::Disk, "Computer", Rect::new(ix, y, iw, 34.0), cur.as_deref() == Some(Path::new("/"))) {
+        if ui.sidebar_item(
+            "place:/",
+            Glyph::Disk,
+            "Computer",
+            Rect::new(ix, y, iw, 34.0),
+            cur.as_deref() == Some(Path::new("/")),
+        ) {
             self.go(Location::Dir("/".into()));
         }
         y += 36.0;
         for d in self.drives.clone() {
             let rr = Rect::new(ix, y, iw, 34.0);
-            let selected = d.mount.as_ref().is_some_and(|m| cur.as_ref().is_some_and(|c| c.starts_with(m)));
-            if ui.sidebar_item(&format!("drive:{}", d.device), Glyph::Usb, &d.label, Rect::new(rr.x, rr.y, rr.w - 30.0, rr.h), selected) {
+            let selected = d
+                .mount
+                .as_ref()
+                .is_some_and(|m| cur.as_ref().is_some_and(|c| c.starts_with(m)));
+            if ui.sidebar_item(
+                &format!("drive:{}", d.device),
+                Glyph::Usb,
+                &d.label,
+                Rect::new(rr.x, rr.y, rr.w - 30.0, rr.h),
+                selected,
+            ) {
                 match &d.mount {
                     Some(m) => self.go(Location::Dir(m.clone())),
                     None => match drives::mount(&d.device) {
@@ -651,8 +878,19 @@ impl Files {
                     },
                 }
             }
-            if d.mount.is_some() && ui.icon_button(&format!("eject:{}", d.device), Glyph::Eject, Rect::new(rr.right() - 30.0, rr.y + 3.0, 28.0, 28.0), false, true) {
-                if cur.as_ref().is_some_and(|c| d.mount.as_ref().is_some_and(|m| c.starts_with(m))) {
+            if d.mount.is_some()
+                && ui.icon_button(
+                    &format!("eject:{}", d.device),
+                    Glyph::Eject,
+                    Rect::new(rr.right() - 30.0, rr.y + 3.0, 28.0, 28.0),
+                    false,
+                    true,
+                )
+            {
+                if cur
+                    .as_ref()
+                    .is_some_and(|c| d.mount.as_ref().is_some_and(|m| c.starts_with(m)))
+                {
                     self.go(Location::Dir(ferrite_ui::picker::home()));
                 }
                 match drives::eject(&d) {
@@ -672,25 +910,57 @@ impl Files {
             // A bar with the Trash's actions.
             let bar = Rect::new(r.x, r.y, r.w, 44.0);
             ui.fill(bar, 0.0, t.surface);
-            ui.text_in("Items in the Trash are deleted when you empty it.", Rect::new(bar.x + space::L, bar.y, bar.w, bar.h), text::SMALL, FontWeight::Regular, t.text_dim, false);
+            ui.text_in(
+                "Items in the Trash are deleted when you empty it.",
+                Rect::new(bar.x + space::L, bar.y, bar.w, bar.h),
+                text::SMALL,
+                FontWeight::Regular,
+                t.text_dim,
+                false,
+            );
             let bw = ui.button_width("Empty Trash");
-            if ui.button_at("Empty Trash", Rect::new(bar.right() - space::L - bw, bar.y + 8.0, bw, 28.0), ButtonKind::Danger, true) {
+            if ui.button_at(
+                "Empty Trash",
+                Rect::new(bar.right() - space::L - bw, bar.y + 8.0, bw, 28.0),
+                ButtonKind::Danger,
+                true,
+            ) {
                 self.dialog = Some(Dialog::ConfirmEmpty);
             }
             let rw = ui.button_width("Restore");
-            if ui.button_at("Restore", Rect::new(bar.right() - space::L - bw - space::S - rw, bar.y + 8.0, rw, 28.0), ButtonKind::Secondary, !self.selected.is_empty()) {
+            if ui.button_at(
+                "Restore",
+                Rect::new(
+                    bar.right() - space::L - bw - space::S - rw,
+                    bar.y + 8.0,
+                    rw,
+                    28.0,
+                ),
+                ButtonKind::Secondary,
+                !self.selected.is_empty(),
+            ) {
                 self.restore_selected();
             }
         }
-        let top_pad = if self.loc == Location::Trash && !self.entries.is_empty() { 44.0 } else { 0.0 };
+        let top_pad = if self.loc == Location::Trash && !self.entries.is_empty() {
+            44.0
+        } else {
+            0.0
+        };
         let view = Rect::new(r.x, r.y + top_pad, r.w, r.h - top_pad);
         if vis.is_empty() {
             let (title, detail) = if !self.search.is_empty() {
                 ("No matches", "Nothing in this folder has that in its name.")
             } else if self.loc == Location::Trash {
-                ("The Trash is empty", "Things you delete wait here until you empty it.")
+                (
+                    "The Trash is empty",
+                    "Things you delete wait here until you empty it.",
+                )
             } else {
-                ("This folder is empty", "Paste or drop files here, or make a new folder.")
+                (
+                    "This folder is empty",
+                    "Paste or drop files here, or make a new folder.",
+                )
             };
             ui.scope(view.shrink(space::XXL), |ui| ui.empty_state(title, detail));
             self.background_clicks(ui, view);
@@ -707,11 +977,21 @@ impl Files {
             ui.clip_text(Some(view));
             for (n, &i) in vis.iter().enumerate() {
                 let (row, col) = (n / cols, n % cols);
-                let cell = Rect::new(view.x + pad + col as f32 * cw, view.y + pad + row as f32 * TILE.1 - off, cw, TILE.1);
+                let cell = Rect::new(
+                    view.x + pad + col as f32 * cw,
+                    view.y + pad + row as f32 * TILE.1 - off,
+                    cw,
+                    TILE.1,
+                );
                 if cell.bottom() < view.y || cell.y > view.bottom() {
                     continue;
                 }
-                let tile = Rect::new(cell.x + (cw - TILE.0 + 8.0) / 2.0, cell.y, TILE.0 - 8.0, TILE.1 - 8.0);
+                let tile = Rect::new(
+                    cell.x + (cw - TILE.0 + 8.0) / 2.0,
+                    cell.y,
+                    TILE.0 - 8.0,
+                    TILE.1 - 8.0,
+                );
                 clicked_item |= self.item(ui, i, tile, true);
             }
             ui.clip_text(None);
@@ -724,7 +1004,12 @@ impl Files {
             let off = ui.scroll_update("files", list, content_h);
             ui.clip_text(Some(list));
             for (n, &i) in vis.iter().enumerate() {
-                let rr = Rect::new(view.x + space::S, list.y + space::XS + n as f32 * LIST_ROW - off, view.w - 2.0 * space::S - 6.0, LIST_ROW);
+                let rr = Rect::new(
+                    view.x + space::S,
+                    list.y + space::XS + n as f32 * LIST_ROW - off,
+                    view.w - 2.0 * space::S - 6.0,
+                    LIST_ROW,
+                );
                 if rr.bottom() < list.y || rr.y > list.bottom() {
                     continue;
                 }
@@ -732,15 +1017,34 @@ impl Files {
             }
             ui.clip_text(None);
             ui.fill(hdr, 0.0, t.bg);
-            ui.fill(Rect::new(hdr.x, hdr.bottom() - 1.0, hdr.w, 1.0), 0.0, t.separator);
+            ui.fill(
+                Rect::new(hdr.x, hdr.bottom() - 1.0, hdr.w, 1.0),
+                0.0,
+                t.separator,
+            );
             let cols = self.columns(hdr);
             for (label, sort, cr) in cols {
                 let (hov, clk) = ui.interact_at(&format!("col:{label}"), cr);
                 let on = self.sort == sort;
-                ui.text_in(label, Rect::new(cr.x + space::S, cr.y, cr.w, cr.h), text::CAPTION, FontWeight::Semibold, if on || hov { t.text } else { t.text_dim }, false);
+                ui.text_in(
+                    label,
+                    Rect::new(cr.x + space::S, cr.y, cr.w, cr.h),
+                    text::CAPTION,
+                    FontWeight::Semibold,
+                    if on || hov { t.text } else { t.text_dim },
+                    false,
+                );
                 if on {
                     let lw = ui.measure(label, text::CAPTION, FontWeight::Semibold).0;
-                    ui.glyph(if self.descending { Glyph::ChevronDown } else { Glyph::ArrowUp }, Rect::new(cr.x + space::S + lw + 4.0, cr.y + 9.0, 12.0, 12.0), t.text_dim);
+                    ui.glyph(
+                        if self.descending {
+                            Glyph::ChevronDown
+                        } else {
+                            Glyph::ArrowUp
+                        },
+                        Rect::new(cr.x + space::S + lw + 4.0, cr.y + 9.0, 12.0, 12.0),
+                        t.text_dim,
+                    );
                 }
                 if clk {
                     if on {
@@ -768,8 +1072,16 @@ impl Files {
         vec![
             ("Name", Sort::Name, Rect::new(x, r.y, name_w, r.h)),
             ("Size", Sort::Size, Rect::new(x + name_w, r.y, size_w, r.h)),
-            ("Kind", Sort::Kind, Rect::new(x + name_w + size_w, r.y, kind_w, r.h)),
-            ("Modified", Sort::Modified, Rect::new(x + name_w + size_w + kind_w, r.y, date_w, r.h)),
+            (
+                "Kind",
+                Sort::Kind,
+                Rect::new(x + name_w + size_w, r.y, kind_w, r.h),
+            ),
+            (
+                "Modified",
+                Sort::Modified,
+                Rect::new(x + name_w + size_w + kind_w, r.y, date_w, r.h),
+            ),
         ]
     }
 
@@ -805,10 +1117,16 @@ impl Files {
                 self.anchor = Some(i);
             } else if m.shift && self.anchor.is_some() {
                 let vis = self.visible();
-                let a = vis.iter().position(|&x| Some(x) == self.anchor).unwrap_or(0);
+                let a = vis
+                    .iter()
+                    .position(|&x| Some(x) == self.anchor)
+                    .unwrap_or(0);
                 let b = vis.iter().position(|&x| x == i).unwrap_or(0);
                 let (lo, hi) = (a.min(b), a.max(b));
-                self.selected = vis[lo..=hi].iter().map(|&x| self.entries[x].path.clone()).collect();
+                self.selected = vis[lo..=hi]
+                    .iter()
+                    .map(|&x| self.entries[x].path.clone())
+                    .collect();
             } else {
                 if !selected {
                     self.selected = [e.path.clone()].into();
@@ -830,7 +1148,11 @@ impl Files {
         let dim = e.hidden;
         let name_color = if dim { t.text_dim } else { t.text };
         let g = file_glyph(&e.path, e.dir);
-        let thumb = if !e.dir && g == Glyph::Image { self.thumbs.get(&e.path, e.modified).cloned() } else { None };
+        let thumb = if !e.dir && g == Glyph::Image {
+            self.thumbs.get(&e.path, e.modified).cloned()
+        } else {
+            None
+        };
         if tile {
             let icon = Rect::new(r.x + (r.w - 56.0) / 2.0, r.y + 10.0, 56.0, 56.0);
             match &thumb {
@@ -844,7 +1166,14 @@ impl Files {
             let name = Rect::new(r.x + 4.0, icon.bottom() + 8.0, r.w - 8.0, 32.0);
             let shown = middle_ellipsis(ui, &e.name, name.w);
             let (nw, _) = ui.measure(&shown, text::SMALL, FontWeight::Regular);
-            ui.draw_text(&shown, name.x + (name.w - nw) / 2.0, name.y, text::SMALL, FontWeight::Regular, name_color);
+            ui.draw_text(
+                &shown,
+                name.x + (name.w - nw) / 2.0,
+                name.y,
+                text::SMALL,
+                FontWeight::Regular,
+                name_color,
+            );
         } else {
             let hdr = Rect::new(r.x - space::S, r.y, r.w + 2.0 * space::S + 6.0, r.h);
             let cols = self.columns(hdr);
@@ -858,16 +1187,48 @@ impl Files {
                 None => ui.glyph(g, ir, if e.dir { t.accent } else { t.text_dim }),
             }
             let nr = cols[0].2;
-            ui.text_in(&e.name, Rect::new(r.x + 36.0, r.y, nr.w - 40.0, r.h), text::BODY, FontWeight::Regular, name_color, false);
-            let size = if e.dir { String::new() } else { human_size(e.size) };
-            ui.text_in(&size, Rect::new(cols[1].2.x + space::S, r.y, cols[1].2.w, r.h), text::SMALL, FontWeight::Regular, t.text_dim, false);
+            ui.text_in(
+                &e.name,
+                Rect::new(r.x + 36.0, r.y, nr.w - 40.0, r.h),
+                text::BODY,
+                FontWeight::Regular,
+                name_color,
+                false,
+            );
+            let size = if e.dir {
+                String::new()
+            } else {
+                human_size(e.size)
+            };
+            ui.text_in(
+                &size,
+                Rect::new(cols[1].2.x + space::S, r.y, cols[1].2.w, r.h),
+                text::SMALL,
+                FontWeight::Regular,
+                t.text_dim,
+                false,
+            );
             let kind = ferrite_desktop::kind_name(&e.path, e.dir);
-            ui.text_in(&kind, Rect::new(cols[2].2.x + space::S, r.y, cols[2].2.w - space::S, r.h), text::SMALL, FontWeight::Regular, t.text_dim, false);
+            ui.text_in(
+                &kind,
+                Rect::new(cols[2].2.x + space::S, r.y, cols[2].2.w - space::S, r.h),
+                text::SMALL,
+                FontWeight::Regular,
+                t.text_dim,
+                false,
+            );
             let date = match &e.trashed {
                 Some(tr) => tr.deleted.clone(),
                 None => when(e.modified),
             };
-            ui.text_in(&date, Rect::new(cols[3].2.x + space::S, r.y, cols[3].2.w, r.h), text::SMALL, FontWeight::Regular, t.text_dim, false);
+            ui.text_in(
+                &date,
+                Rect::new(cols[3].2.x + space::S, r.y, cols[3].2.w, r.h),
+                text::SMALL,
+                FontWeight::Regular,
+                t.text_dim,
+                false,
+            );
         }
         acted
     }
@@ -878,11 +1239,19 @@ impl Files {
         if e.dir {
             // Folder: back flap, front panel.
             let back = Rect::new(r.x + 2.0, r.y + 8.0, r.w - 4.0, r.h - 14.0);
-            ui.fill(Rect::new(back.x, back.y - 5.0, back.w * 0.42, 12.0), 4.0, t.accent.mix(t.bg, 0.35));
+            ui.fill(
+                Rect::new(back.x, back.y - 5.0, back.w * 0.42, 12.0),
+                4.0,
+                t.accent.mix(t.bg, 0.35),
+            );
             ui.fill(back, 6.0, t.accent.mix(t.bg, 0.35));
             let front = Rect::new(back.x, back.y + 8.0, back.w, back.h - 8.0);
             ui.fill(front, 6.0, t.accent.mix(t.text, 0.08));
-            ui.fill(Rect::new(front.x, front.y, front.w, 1.0), 0.0, ferrite_ui::Color::hex(0xffffff).with_alpha(60));
+            ui.fill(
+                Rect::new(front.x, front.y, front.w, 1.0),
+                0.0,
+                ferrite_ui::Color::hex(0xffffff).with_alpha(60),
+            );
             return;
         }
         let page = Rect::new(r.x + 9.0, r.y + 2.0, r.w - 18.0, r.h - 4.0);
@@ -890,12 +1259,29 @@ impl Files {
         ui.stroke(page, 5.0, 1.0, t.border.mix(t.text, 0.1));
         let g = file_glyph(&e.path, false);
         ui.glyph(g, page.center(22.0, 22.0), t.text_dim);
-        let ext = e.path.extension().and_then(|x| x.to_str()).unwrap_or("").to_uppercase();
+        let ext = e
+            .path
+            .extension()
+            .and_then(|x| x.to_str())
+            .unwrap_or("")
+            .to_uppercase();
         if !ext.is_empty() && ext.len() <= 5 {
             let (ew, _) = ui.measure(&ext, 9.0, FontWeight::Bold);
-            let tag = Rect::new(page.x + (page.w - ew - 8.0) / 2.0, page.bottom() - 14.0, ew + 8.0, 11.0);
+            let tag = Rect::new(
+                page.x + (page.w - ew - 8.0) / 2.0,
+                page.bottom() - 14.0,
+                ew + 8.0,
+                11.0,
+            );
             ui.fill(tag, 3.0, t.accent);
-            ui.draw_text(&ext, tag.x + 4.0, tag.y - 1.0, 9.0, FontWeight::Bold, t.on_accent);
+            ui.draw_text(
+                &ext,
+                tag.x + 4.0,
+                tag.y - 1.0,
+                9.0,
+                FontWeight::Bold,
+                t.on_accent,
+            );
         }
     }
 
@@ -908,20 +1294,41 @@ impl Files {
             let items = if in_trash {
                 vec![
                     MenuItem::new("Restore").glyph(Glyph::Undo),
-                    MenuItem::new("Delete forever").glyph(Glyph::Trash).danger().separator(),
+                    MenuItem::new("Delete forever")
+                        .glyph(Glyph::Trash)
+                        .danger()
+                        .separator(),
                 ]
             } else {
                 vec![
-                    MenuItem::new("Open").glyph(if dir_sel { Glyph::FolderOpen } else { Glyph::ArrowRight }).enabled(one),
+                    MenuItem::new("Open")
+                        .glyph(if dir_sel {
+                            Glyph::FolderOpen
+                        } else {
+                            Glyph::ArrowRight
+                        })
+                        .enabled(one),
                     MenuItem::new("Open with…").enabled(one && !dir_sel),
-                    MenuItem::new("Copy").glyph(Glyph::Copy).shortcut("Ctrl+C").separator(),
+                    MenuItem::new("Copy")
+                        .glyph(Glyph::Copy)
+                        .shortcut("Ctrl+C")
+                        .separator(),
                     MenuItem::new("Cut").glyph(Glyph::Cut).shortcut("Ctrl+X"),
-                    MenuItem::new("Rename…").glyph(Glyph::Pencil).shortcut("F2").enabled(one),
+                    MenuItem::new("Rename…")
+                        .glyph(Glyph::Pencil)
+                        .shortcut("F2")
+                        .enabled(one),
                     MenuItem::new("Compress…").glyph(Glyph::Archive),
-                    MenuItem::new("Extract here").glyph(Glyph::Extract).enabled(one && is_archive(&sel[0])),
+                    MenuItem::new("Extract here")
+                        .glyph(Glyph::Extract)
+                        .enabled(one && is_archive(&sel[0])),
                     MenuItem::new("Copy path").separator(),
                     MenuItem::new("Properties").glyph(Glyph::Info).enabled(one),
-                    MenuItem::new("Move to Trash").glyph(Glyph::Trash).shortcut("Delete").danger().separator(),
+                    MenuItem::new("Move to Trash")
+                        .glyph(Glyph::Trash)
+                        .shortcut("Delete")
+                        .danger()
+                        .separator(),
                 ]
             };
             if let Some(i) = ui.menu("item", &items) {
@@ -937,32 +1344,70 @@ impl Files {
                             let mime = ferrite_desktop::mime_type(&sel[0]);
                             let mut apps = ferrite_desktop::apps_for(&mime);
                             if apps.is_empty() {
-                                apps = ferrite_desktop::apps::all_apps().into_iter().filter(|a| !a.mime_types.is_empty()).collect();
+                                apps = ferrite_desktop::apps::all_apps()
+                                    .into_iter()
+                                    .filter(|a| !a.mime_types.is_empty())
+                                    .collect();
                             }
-                            self.dialog = Some(Dialog::OpenWith { path: sel[0].clone(), apps, always: false });
+                            self.dialog = Some(Dialog::OpenWith {
+                                path: sel[0].clone(),
+                                apps,
+                                always: false,
+                            });
                         }
                         2 | 3 => {
-                            ui.mem.clipboard_out = Some(Clip::Files { paths: sel.clone(), cut: i == 3 });
-                            self.say(if i == 3 { "Cut — paste to move" } else { "Copied" }, false);
+                            ui.mem.clipboard_out = Some(Clip::Files {
+                                paths: sel.clone(),
+                                cut: i == 3,
+                            });
+                            self.say(
+                                if i == 3 {
+                                    "Cut — paste to move"
+                                } else {
+                                    "Copied"
+                                },
+                                false,
+                            );
                         }
                         4 => {
-                            let name = sel[0].file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                            self.dialog = Some(Dialog::Rename { path: sel[0].clone(), name, first: true });
+                            let name = sel[0]
+                                .file_name()
+                                .map(|n| n.to_string_lossy().to_string())
+                                .unwrap_or_default();
+                            self.dialog = Some(Dialog::Rename {
+                                path: sel[0].clone(),
+                                name,
+                                first: true,
+                            });
                         }
                         5 => {
-                            let args: Vec<String> = std::iter::once("--compress".to_string()).chain(sel.iter().map(|p| p.to_string_lossy().to_string())).collect();
-                            if let Err(e) = ferrite_desktop::apps::spawn_detached("ferrite-archives", &args) {
+                            let args: Vec<String> = std::iter::once("--compress".to_string())
+                                .chain(sel.iter().map(|p| p.to_string_lossy().to_string()))
+                                .collect();
+                            if let Err(e) =
+                                ferrite_desktop::apps::spawn_detached("ferrite-archives", &args)
+                            {
                                 self.say(format!("Couldn't start Archives: {e}"), true);
                             }
                         }
                         6 => {
-                            let args = vec!["--extract-here".to_string(), sel[0].to_string_lossy().to_string()];
-                            if let Err(e) = ferrite_desktop::apps::spawn_detached("ferrite-archives", &args) {
+                            let args = vec![
+                                "--extract-here".to_string(),
+                                sel[0].to_string_lossy().to_string(),
+                            ];
+                            if let Err(e) =
+                                ferrite_desktop::apps::spawn_detached("ferrite-archives", &args)
+                            {
                                 self.say(format!("Couldn't start Archives: {e}"), true);
                             }
                         }
                         7 => {
-                            ui.mem.clipboard_out = Some(Clip::Text(sel.iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>().join("\n")));
+                            ui.mem.clipboard_out = Some(Clip::Text(
+                                sel.iter()
+                                    .map(|p| p.to_string_lossy().to_string())
+                                    .collect::<Vec<_>>()
+                                    .join("\n"),
+                            ));
                             self.say("Path copied", false);
                         }
                         8 => {
@@ -971,7 +1416,11 @@ impl Files {
                             std::thread::spawn(move || {
                                 let _ = tx.send(ferrite_desktop::disk_usage(&p));
                             });
-                            self.dialog = Some(Dialog::Properties { path: sel[0].clone(), size: None, rx: Some(rx) });
+                            self.dialog = Some(Dialog::Properties {
+                                path: sel[0].clone(),
+                                size: None,
+                                rx: Some(rx),
+                            });
                         }
                         _ => self.trash_selected(),
                     }
@@ -980,13 +1429,29 @@ impl Files {
         }
         if ui.menu_open("folder") {
             let items = if in_trash {
-                vec![MenuItem::new("Empty Trash").glyph(Glyph::Trash).danger().enabled(!self.entries.is_empty())]
+                vec![
+                    MenuItem::new("Empty Trash")
+                        .glyph(Glyph::Trash)
+                        .danger()
+                        .enabled(!self.entries.is_empty()),
+                ]
             } else {
                 vec![
-                    MenuItem::new("New folder…").glyph(Glyph::Folder).shortcut("Shift+Ctrl+N"),
-                    MenuItem::new("Paste").glyph(Glyph::Paste).shortcut("Ctrl+V"),
-                    MenuItem::new("Open terminal here").glyph(Glyph::Code).separator(),
-                    MenuItem::new(if self.show_hidden { "Hide hidden files" } else { "Show hidden files" }).shortcut("Ctrl+H"),
+                    MenuItem::new("New folder…")
+                        .glyph(Glyph::Folder)
+                        .shortcut("Shift+Ctrl+N"),
+                    MenuItem::new("Paste")
+                        .glyph(Glyph::Paste)
+                        .shortcut("Ctrl+V"),
+                    MenuItem::new("Open terminal here")
+                        .glyph(Glyph::Code)
+                        .separator(),
+                    MenuItem::new(if self.show_hidden {
+                        "Hide hidden files"
+                    } else {
+                        "Show hidden files"
+                    })
+                    .shortcut("Ctrl+H"),
                 ]
             };
             if let Some(i) = ui.menu("folder", &items) {
@@ -994,12 +1459,22 @@ impl Files {
                     self.dialog = Some(Dialog::ConfirmEmpty);
                 } else {
                     match i {
-                        0 => self.dialog = Some(Dialog::NewFolder { name: "New folder".into(), first: true }),
+                        0 => {
+                            self.dialog = Some(Dialog::NewFolder {
+                                name: "New folder".into(),
+                                first: true,
+                            })
+                        }
                         1 => ui.mem.paste_request = true,
                         2 => {
                             if let Some(d) = self.dir() {
-                                let args = vec!["--working-directory".to_string(), d.to_string_lossy().to_string()];
-                                if let Err(e) = ferrite_desktop::apps::spawn_detached("alacritty", &args) {
+                                let args = vec![
+                                    "--working-directory".to_string(),
+                                    d.to_string_lossy().to_string(),
+                                ];
+                                if let Err(e) =
+                                    ferrite_desktop::apps::spawn_detached("alacritty", &args)
+                                {
                                     self.say(format!("Couldn't start the terminal: {e}"), true);
                                 }
                             }
@@ -1011,15 +1486,45 @@ impl Files {
         }
         if ui.menu_open("view") {
             let items = vec![
-                MenuItem::new("New folder…").glyph(Glyph::Folder).enabled(!in_trash),
-                MenuItem::new(if self.show_hidden { "Hide hidden files" } else { "Show hidden files" }).shortcut("Ctrl+H").separator(),
-                MenuItem::new("Sort by name").glyph(if self.sort == Sort::Name { Glyph::Check } else { Glyph::Sort }).separator(),
-                MenuItem::new("Sort by size").glyph(if self.sort == Sort::Size { Glyph::Check } else { Glyph::Sort }),
-                MenuItem::new("Sort by date").glyph(if self.sort == Sort::Modified { Glyph::Check } else { Glyph::Sort }),
-                MenuItem::new("Reload").glyph(Glyph::Refresh).shortcut("F5").separator(),
+                MenuItem::new("New folder…")
+                    .glyph(Glyph::Folder)
+                    .enabled(!in_trash),
+                MenuItem::new(if self.show_hidden {
+                    "Hide hidden files"
+                } else {
+                    "Show hidden files"
+                })
+                .shortcut("Ctrl+H")
+                .separator(),
+                MenuItem::new("Sort by name")
+                    .glyph(if self.sort == Sort::Name {
+                        Glyph::Check
+                    } else {
+                        Glyph::Sort
+                    })
+                    .separator(),
+                MenuItem::new("Sort by size").glyph(if self.sort == Sort::Size {
+                    Glyph::Check
+                } else {
+                    Glyph::Sort
+                }),
+                MenuItem::new("Sort by date").glyph(if self.sort == Sort::Modified {
+                    Glyph::Check
+                } else {
+                    Glyph::Sort
+                }),
+                MenuItem::new("Reload")
+                    .glyph(Glyph::Refresh)
+                    .shortcut("F5")
+                    .separator(),
             ];
             match ui.menu("view", &items) {
-                Some(0) => self.dialog = Some(Dialog::NewFolder { name: "New folder".into(), first: true }),
+                Some(0) => {
+                    self.dialog = Some(Dialog::NewFolder {
+                        name: "New folder".into(),
+                        first: true,
+                    })
+                }
                 Some(1) => self.show_hidden = !self.show_hidden,
                 Some(2) => {
                     self.sort = Sort::Name;
@@ -1051,14 +1556,33 @@ impl Files {
             Dialog::Rename { path, name, first } => {
                 let path = path.clone();
                 let res = ui.dialog(420.0, 190.0, |ui, r| {
-                    ui.draw_text("Rename", r.x, r.y, text::TITLE3, FontWeight::Semibold, t.text);
+                    ui.draw_text(
+                        "Rename",
+                        r.x,
+                        r.y,
+                        text::TITLE3,
+                        FontWeight::Semibold,
+                        t.text,
+                    );
                     if *first {
                         ui.mem.focus = Some(ferrite_ui::ui::id("rename"));
                         *first = false;
                     }
-                    ui.text_field_at("rename", Rect::new(r.x, r.y + 40.0, r.w, size::CONTROL), name, "Name", false);
+                    ui.text_field_at(
+                        "rename",
+                        Rect::new(r.x, r.y + 40.0, r.w, size::CONTROL),
+                        name,
+                        "Name",
+                        false,
+                    );
                     let ok = !name.trim().is_empty() && !name.contains('/');
-                    let mut c = ui.buttons_at(Rect::new(r.x, r.bottom() - size::CONTROL, r.w, size::CONTROL), &[("Cancel", ButtonKind::Secondary, true), ("Rename", ButtonKind::Primary, ok)]);
+                    let mut c = ui.buttons_at(
+                        Rect::new(r.x, r.bottom() - size::CONTROL, r.w, size::CONTROL),
+                        &[
+                            ("Cancel", ButtonKind::Secondary, true),
+                            ("Rename", ButtonKind::Primary, ok),
+                        ],
+                    );
                     if ui.input.key(Key::Escape) {
                         c = Some(0);
                     }
@@ -1089,14 +1613,33 @@ impl Files {
             }
             Dialog::NewFolder { name, first } => {
                 let res = ui.dialog(420.0, 190.0, |ui, r| {
-                    ui.draw_text("New folder", r.x, r.y, text::TITLE3, FontWeight::Semibold, t.text);
+                    ui.draw_text(
+                        "New folder",
+                        r.x,
+                        r.y,
+                        text::TITLE3,
+                        FontWeight::Semibold,
+                        t.text,
+                    );
                     if *first {
                         ui.mem.focus = Some(ferrite_ui::ui::id("newfolder"));
                         *first = false;
                     }
-                    ui.text_field_at("newfolder", Rect::new(r.x, r.y + 40.0, r.w, size::CONTROL), name, "Folder name", false);
+                    ui.text_field_at(
+                        "newfolder",
+                        Rect::new(r.x, r.y + 40.0, r.w, size::CONTROL),
+                        name,
+                        "Folder name",
+                        false,
+                    );
                     let ok = !name.trim().is_empty() && !name.contains('/');
-                    let mut c = ui.buttons_at(Rect::new(r.x, r.bottom() - size::CONTROL, r.w, size::CONTROL), &[("Cancel", ButtonKind::Secondary, true), ("Create", ButtonKind::Primary, ok)]);
+                    let mut c = ui.buttons_at(
+                        Rect::new(r.x, r.bottom() - size::CONTROL, r.w, size::CONTROL),
+                        &[
+                            ("Cancel", ButtonKind::Secondary, true),
+                            ("Create", ButtonKind::Primary, ok),
+                        ],
+                    );
                     if ui.input.key(Key::Escape) {
                         c = Some(0);
                     }
@@ -1126,39 +1669,113 @@ impl Files {
             Dialog::Properties { path, size, .. } => {
                 let meta = std::fs::metadata(&*path).ok();
                 let rows: Vec<(String, String)> = vec![
-                    ("Name".into(), path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()),
-                    ("Kind".into(), ferrite_desktop::kind_name(path, path.is_dir())),
-                    ("Size".into(), size.map(human_size).unwrap_or_else(|| "Counting…".into())),
-                    ("Where".into(), path.parent().map(|p| p.display().to_string()).unwrap_or_default()),
+                    (
+                        "Name".into(),
+                        path.file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_default(),
+                    ),
+                    (
+                        "Kind".into(),
+                        ferrite_desktop::kind_name(path, path.is_dir()),
+                    ),
+                    (
+                        "Size".into(),
+                        size.map(human_size).unwrap_or_else(|| "Counting…".into()),
+                    ),
+                    (
+                        "Where".into(),
+                        path.parent()
+                            .map(|p| p.display().to_string())
+                            .unwrap_or_default(),
+                    ),
                     ("Modified".into(), when(meta.as_ref().and_then(modified))),
-                    ("Permissions".into(), meta.map(|m| perms(std::os::unix::fs::PermissionsExt::mode(&m.permissions()))).unwrap_or_default()),
+                    (
+                        "Permissions".into(),
+                        meta.map(|m| {
+                            perms(std::os::unix::fs::PermissionsExt::mode(&m.permissions()))
+                        })
+                        .unwrap_or_default(),
+                    ),
                 ];
                 let close = ui.dialog(460.0, 330.0, |ui, r| {
-                    ui.draw_text("Properties", r.x, r.y, text::TITLE3, FontWeight::Semibold, t.text);
+                    ui.draw_text(
+                        "Properties",
+                        r.x,
+                        r.y,
+                        text::TITLE3,
+                        FontWeight::Semibold,
+                        t.text,
+                    );
                     let mut y = r.y + 44.0;
                     for (k, v) in &rows {
-                        ui.text_in(k, Rect::new(r.x, y, 110.0, 30.0), text::BODY, FontWeight::Regular, t.text_dim, false);
-                        ui.text_in(v, Rect::new(r.x + 110.0, y, r.w - 110.0, 30.0), text::BODY, FontWeight::Regular, t.text, false);
+                        ui.text_in(
+                            k,
+                            Rect::new(r.x, y, 110.0, 30.0),
+                            text::BODY,
+                            FontWeight::Regular,
+                            t.text_dim,
+                            false,
+                        );
+                        ui.text_in(
+                            v,
+                            Rect::new(r.x + 110.0, y, r.w - 110.0, 30.0),
+                            text::BODY,
+                            FontWeight::Regular,
+                            t.text,
+                            false,
+                        );
                         y += 32.0;
                     }
                     let bw = ui.button_width("Close");
-                    ui.button_at("Close", Rect::new(r.right() - bw, r.bottom() - size::CONTROL, bw, size::CONTROL), ButtonKind::Primary, true)
-                        || ui.input.key(Key::Escape)
+                    ui.button_at(
+                        "Close",
+                        Rect::new(
+                            r.right() - bw,
+                            r.bottom() - size::CONTROL,
+                            bw,
+                            size::CONTROL,
+                        ),
+                        ButtonKind::Primary,
+                        true,
+                    ) || ui.input.key(Key::Escape)
                         || ui.input.key(Key::Enter)
                 });
                 keep = !close;
             }
             Dialog::ConfirmDelete(paths) => {
                 let msg = if paths.len() == 1 {
-                    format!("“{}” will be deleted forever. This can't be undone.", paths[0].file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())
+                    format!(
+                        "“{}” will be deleted forever. This can't be undone.",
+                        paths[0]
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_default()
+                    )
                 } else {
-                    format!("{} items will be deleted forever. This can't be undone.", paths.len())
+                    format!(
+                        "{} items will be deleted forever. This can't be undone.",
+                        paths.len()
+                    )
                 };
-                match ui.alert("Delete forever?", &msg, &[("Cancel", ButtonKind::Secondary), ("Delete", ButtonKind::Danger)], 0) {
+                match ui.alert(
+                    "Delete forever?",
+                    &msg,
+                    &[
+                        ("Cancel", ButtonKind::Secondary),
+                        ("Delete", ButtonKind::Danger),
+                    ],
+                    0,
+                ) {
                     Some(1) => {
                         let mut err = None;
                         for p in paths.iter() {
-                            let r = match self.entries.iter().find(|e| &e.path == p).and_then(|e| e.trashed.clone()) {
+                            let r = match self
+                                .entries
+                                .iter()
+                                .find(|e| &e.path == p)
+                                .and_then(|e| e.trashed.clone())
+                            {
                                 Some(tr) => trash::delete(&tr),
                                 None => ferrite_desktop::remove_recursive(p),
                             };
@@ -1177,7 +1794,15 @@ impl Files {
                 }
             }
             Dialog::ConfirmEmpty => {
-                match ui.alert("Empty the Trash?", "Everything in the Trash will be deleted forever. This can't be undone.", &[("Cancel", ButtonKind::Secondary), ("Empty Trash", ButtonKind::Danger)], 0) {
+                match ui.alert(
+                    "Empty the Trash?",
+                    "Everything in the Trash will be deleted forever. This can't be undone.",
+                    &[
+                        ("Cancel", ButtonKind::Secondary),
+                        ("Empty Trash", ButtonKind::Danger),
+                    ],
+                    0,
+                ) {
                     Some(1) => {
                         if let Err(e) = trash::empty() {
                             self.say(format!("Couldn't empty the Trash: {e}"), true);
@@ -1193,38 +1818,80 @@ impl Files {
                 let path = path.clone();
                 let rows = apps.len().min(7) as f32;
                 let res = ui.dialog(420.0, 150.0 + rows * 40.0 + 40.0, |ui, r| {
-                    ui.draw_text("Open with", r.x, r.y, text::TITLE3, FontWeight::Semibold, t.text);
+                    ui.draw_text(
+                        "Open with",
+                        r.x,
+                        r.y,
+                        text::TITLE3,
+                        FontWeight::Semibold,
+                        t.text,
+                    );
                     let mut y = r.y + 40.0;
                     let mut chosen = None;
                     if apps.is_empty() {
-                        ui.text_in("No app on this computer opens this kind of file. Osmium can find one.", Rect::new(r.x, y, r.w, 40.0), text::BODY, FontWeight::Regular, t.text_dim, false);
+                        ui.text_in(
+                            "No app on this computer opens this kind of file. Osmium can find one.",
+                            Rect::new(r.x, y, r.w, 40.0),
+                            text::BODY,
+                            FontWeight::Regular,
+                            t.text_dim,
+                            false,
+                        );
                     }
                     for (i, a) in apps.iter().take(7).enumerate() {
                         let rr = Rect::new(r.x - space::S, y, r.w + 2.0 * space::S, 38.0);
                         let (_, c) = ui.list_item(&format!("app:{}", a.id), rr, false);
                         match ferrite_ui::icons::load(&a.icon, 24) {
-                            Some(img) => ui.image(&img, Rect::new(rr.x + space::S, rr.y + 7.0, 24.0, 24.0)),
-                            None => ui.letter_tile(&a.name, Rect::new(rr.x + space::S, rr.y + 7.0, 24.0, 24.0)),
+                            Some(img) => {
+                                ui.image(&img, Rect::new(rr.x + space::S, rr.y + 7.0, 24.0, 24.0))
+                            }
+                            None => ui.letter_tile(
+                                &a.name,
+                                Rect::new(rr.x + space::S, rr.y + 7.0, 24.0, 24.0),
+                            ),
                         }
-                        ui.text_in(&a.name, Rect::new(rr.x + 44.0, rr.y, rr.w - 50.0, rr.h), text::BODY, FontWeight::Regular, t.text, false);
+                        ui.text_in(
+                            &a.name,
+                            Rect::new(rr.x + 44.0, rr.y, rr.w - 50.0, rr.h),
+                            text::BODY,
+                            FontWeight::Regular,
+                            t.text,
+                            false,
+                        );
                         if c {
                             chosen = Some(i);
                         }
                         y += 40.0;
                     }
                     let mut v = *always;
-                    ui.scope(Rect::new(r.x - space::L, y + space::S, r.w + 2.0 * space::L, 48.0), |ui| {
-                        if ui.switch_row("Always use this app", "", &mut v) {}
-                    });
+                    ui.scope(
+                        Rect::new(r.x - space::L, y + space::S, r.w + 2.0 * space::L, 48.0),
+                        |ui| {
+                            if ui.switch_row("Always use this app", "", &mut v) {}
+                        },
+                    );
                     *always = v;
-                    let cancel = ui.button_at("Cancel", Rect::new(r.right() - 100.0, r.bottom() - size::CONTROL, 100.0, size::CONTROL), ButtonKind::Secondary, true) || ui.input.key(Key::Escape);
+                    let cancel = ui.button_at(
+                        "Cancel",
+                        Rect::new(
+                            r.right() - 100.0,
+                            r.bottom() - size::CONTROL,
+                            100.0,
+                            size::CONTROL,
+                        ),
+                        ButtonKind::Secondary,
+                        true,
+                    ) || ui.input.key(Key::Escape);
                     (chosen, cancel)
                 });
                 match res {
                     (Some(i), _) => {
                         let app = apps[i].clone();
                         if *always {
-                            let _ = ferrite_desktop::apps::set_default(&ferrite_desktop::mime_type(&path), &app.id);
+                            let _ = ferrite_desktop::apps::set_default(
+                                &ferrite_desktop::mime_type(&path),
+                                &app.id,
+                            );
                         }
                         if let Err(e) = ferrite_desktop::launch(&app, &[path]) {
                             self.say(format!("Couldn't start {}: {e}", app.name), true);
@@ -1257,7 +1924,12 @@ fn perms(mode: u32) -> String {
 
 fn is_archive(p: &Path) -> bool {
     let n = p.to_string_lossy().to_lowercase();
-    [".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.zst", ".7z", ".gz", ".xz", ".zst"].iter().any(|e| n.ends_with(e))
+    [
+        ".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.zst", ".7z", ".gz", ".xz",
+        ".zst",
+    ]
+    .iter()
+    .any(|e| n.ends_with(e))
 }
 
 /// "A very long fi…name.png": keep the end (the extension) visible.
@@ -1269,7 +1941,11 @@ fn middle_ellipsis(ui: &mut Ui, name: &str, w: f32) -> String {
     let tail = 6.min(chars.len());
     let mut head = chars.len() - tail;
     loop {
-        let s: String = chars[..head].iter().chain(['…'].iter()).chain(chars[chars.len() - tail..].iter()).collect();
+        let s: String = chars[..head]
+            .iter()
+            .chain(['…'].iter())
+            .chain(chars[chars.len() - tail..].iter())
+            .collect();
         if head == 0 || ui.measure(&s, text::SMALL, FontWeight::Regular).0 <= w {
             return s;
         }
@@ -1307,7 +1983,11 @@ fn demo() -> Files {
     ];
     f.sort_entries();
     f.selected = [f.entries[4].path.clone()].into();
-    f.drives = vec![drives::Drive { device: "/dev/sdb1".into(), label: "SanDisk 32 GB".into(), mount: Some("/run/media/you/SANDISK".into()) }];
+    f.drives = vec![drives::Drive {
+        device: "/dev/sdb1".into(),
+        label: "SanDisk 32 GB".into(),
+        mount: Some("/run/media/you/SANDISK".into()),
+    }];
     f
 }
 
@@ -1326,7 +2006,13 @@ fn main() {
         .iter()
         .find(|a| !a.starts_with('-'))
         .map(|a| ferrite_desktop::uri_to_path(a).unwrap_or_else(|| PathBuf::from(a)))
-        .map(|p| if p.is_dir() { p } else { p.parent().map(Path::to_path_buf).unwrap_or(p) })
+        .map(|p| {
+            if p.is_dir() {
+                p
+            } else {
+                p.parent().map(Path::to_path_buf).unwrap_or(p)
+            }
+        })
         .unwrap_or_else(ferrite_ui::picker::home);
     let app = Files::new(start);
     let options = WindowOptions {

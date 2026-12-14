@@ -55,7 +55,8 @@ struct Api {
     wait_event: unsafe extern "C" fn(Handle, f64) -> *mut Event,
     error_string: unsafe extern "C" fn(c_int) -> *const c_char,
     render_create: unsafe extern "C" fn(*mut RenderCtx, Handle, *mut RenderParam) -> c_int,
-    render_set_update_callback: unsafe extern "C" fn(RenderCtx, Option<unsafe extern "C" fn(*mut c_void)>, *mut c_void),
+    render_set_update_callback:
+        unsafe extern "C" fn(RenderCtx, Option<unsafe extern "C" fn(*mut c_void)>, *mut c_void),
     render_update: unsafe extern "C" fn(RenderCtx) -> u64,
     render: unsafe extern "C" fn(RenderCtx, *mut RenderParam) -> c_int,
     render_free: unsafe extern "C" fn(RenderCtx),
@@ -70,7 +71,8 @@ impl Api {
         unsafe {
             macro_rules! sym {
                 ($name:literal) => {
-                    *lib.get(concat!($name, "\0").as_bytes()).map_err(|e| format!("libmpv is too old: {e}"))?
+                    *lib.get(concat!($name, "\0").as_bytes())
+                        .map_err(|e| format!("libmpv is too old: {e}"))?
                 };
             }
             Ok(Api {
@@ -146,20 +148,34 @@ impl Player {
             }
             let sw = c("sw");
             let mut params = [
-                RenderParam { ty: PARAM_API_TYPE, data: sw.as_ptr() as *mut c_void },
-                RenderParam { ty: PARAM_INVALID, data: std::ptr::null_mut() },
+                RenderParam {
+                    ty: PARAM_API_TYPE,
+                    data: sw.as_ptr() as *mut c_void,
+                },
+                RenderParam {
+                    ty: PARAM_INVALID,
+                    data: std::ptr::null_mut(),
+                },
             ];
             let mut ctx: RenderCtx = std::ptr::null_mut();
             let r = (api.render_create)(&mut ctx, h, params.as_mut_ptr());
             if r < 0 {
-                let msg = CStr::from_ptr((api.error_string)(r)).to_string_lossy().to_string();
+                let msg = CStr::from_ptr((api.error_string)(r))
+                    .to_string_lossy()
+                    .to_string();
                 (api.terminate_destroy)(h);
                 return Err(format!("mpv can't draw video here: {msg}"));
             }
             let wake = Arc::new(AtomicBool::new(true));
             let ptr = Arc::as_ptr(&wake);
             (api.render_set_update_callback)(ctx, Some(on_update), ptr as *mut c_void);
-            Ok(Player { api, h, ctx, wake, _wake_ptr: ptr })
+            Ok(Player {
+                api,
+                h,
+                ctx,
+                wake,
+                _wake_ptr: ptr,
+            })
         }
     }
 
@@ -183,19 +199,40 @@ impl Player {
 
     pub fn double(&self, prop: &str) -> Option<f64> {
         let mut v = 0f64;
-        let r = unsafe { (self.api.get_property)(self.h, c(prop).as_ptr(), FORMAT_DOUBLE, &mut v as *mut f64 as *mut c_void) };
+        let r = unsafe {
+            (self.api.get_property)(
+                self.h,
+                c(prop).as_ptr(),
+                FORMAT_DOUBLE,
+                &mut v as *mut f64 as *mut c_void,
+            )
+        };
         (r >= 0).then_some(v)
     }
 
     pub fn int(&self, prop: &str) -> Option<i64> {
         let mut v = 0i64;
-        let r = unsafe { (self.api.get_property)(self.h, c(prop).as_ptr(), FORMAT_INT64, &mut v as *mut i64 as *mut c_void) };
+        let r = unsafe {
+            (self.api.get_property)(
+                self.h,
+                c(prop).as_ptr(),
+                FORMAT_INT64,
+                &mut v as *mut i64 as *mut c_void,
+            )
+        };
         (r >= 0).then_some(v)
     }
 
     pub fn flag(&self, prop: &str) -> Option<bool> {
         let mut v: c_int = 0;
-        let r = unsafe { (self.api.get_property)(self.h, c(prop).as_ptr(), FORMAT_FLAG, &mut v as *mut c_int as *mut c_void) };
+        let r = unsafe {
+            (self.api.get_property)(
+                self.h,
+                c(prop).as_ptr(),
+                FORMAT_FLAG,
+                &mut v as *mut c_int as *mut c_void,
+            )
+        };
         (r >= 0).then_some(v != 0)
     }
 
@@ -229,7 +266,11 @@ impl Player {
                             (*p, *p.add(1))
                         }
                     };
-                    let error = (reason == 4).then(|| unsafe { CStr::from_ptr((self.api.error_string)(err)).to_string_lossy().to_string() });
+                    let error = (reason == 4).then(|| unsafe {
+                        CStr::from_ptr((self.api.error_string)(err))
+                            .to_string_lossy()
+                            .to_string()
+                    });
                     out.push(Happened::Ended { error });
                 }
                 _ => {}
@@ -257,11 +298,26 @@ impl Player {
         let fmt = c("rgb0");
         let mut stride_v: usize = stride;
         let mut params = [
-            RenderParam { ty: PARAM_SW_SIZE, data: size.as_mut_ptr() as *mut c_void },
-            RenderParam { ty: PARAM_SW_FORMAT, data: fmt.as_ptr() as *mut c_void },
-            RenderParam { ty: PARAM_SW_STRIDE, data: &mut stride_v as *mut usize as *mut c_void },
-            RenderParam { ty: PARAM_SW_POINTER, data: out.as_mut_ptr() as *mut c_void },
-            RenderParam { ty: PARAM_INVALID, data: std::ptr::null_mut() },
+            RenderParam {
+                ty: PARAM_SW_SIZE,
+                data: size.as_mut_ptr() as *mut c_void,
+            },
+            RenderParam {
+                ty: PARAM_SW_FORMAT,
+                data: fmt.as_ptr() as *mut c_void,
+            },
+            RenderParam {
+                ty: PARAM_SW_STRIDE,
+                data: &mut stride_v as *mut usize as *mut c_void,
+            },
+            RenderParam {
+                ty: PARAM_SW_POINTER,
+                data: out.as_mut_ptr() as *mut c_void,
+            },
+            RenderParam {
+                ty: PARAM_INVALID,
+                data: std::ptr::null_mut(),
+            },
         ];
         let r = unsafe { (self.api.render)(self.ctx, params.as_mut_ptr()) };
         if r < 0 {

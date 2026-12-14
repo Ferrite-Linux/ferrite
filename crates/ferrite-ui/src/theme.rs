@@ -173,7 +173,11 @@ pub struct Theme {
 impl Theme {
     /// The theme for the desktop settings: accent, high contrast, large text.
     pub fn for_settings(accent: u32, high_contrast: bool, large_text: bool) -> Self {
-        let mut t = if high_contrast { Self::high_contrast(accent) } else { Self::with_accent(accent) };
+        let mut t = if high_contrast {
+            Self::high_contrast(accent)
+        } else {
+            Self::with_accent(accent)
+        };
         if large_text {
             t.text_scale = 1.2;
         }

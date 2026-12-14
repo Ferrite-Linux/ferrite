@@ -30,7 +30,12 @@ impl Thumbs {
                 }
             }
         });
-        Self { done: HashMap::new(), pending: HashSet::new(), tx, rx }
+        Self {
+            done: HashMap::new(),
+            pending: HashSet::new(),
+            tx,
+            rx,
+        }
     }
 
     /// The thumbnail of `p`, or None while it's being made (or if it can't be).
@@ -69,7 +74,12 @@ fn make(p: &Path) -> Option<Image> {
     if std::fs::metadata(p).ok()?.len() > MAX_BYTES {
         return None;
     }
-    let img = image::ImageReader::open(p).ok()?.with_guessed_format().ok()?.decode().ok()?;
+    let img = image::ImageReader::open(p)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?;
     let t = img.thumbnail(SIZE, SIZE).to_rgba8();
     let (w, h) = t.dimensions();
     Some(Image::from_rgba(w, h, t.into_raw()))

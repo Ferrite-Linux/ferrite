@@ -22,7 +22,11 @@ pub struct User {
 
 impl User {
     pub fn display_name(&self) -> &str {
-        if self.real_name.is_empty() { &self.name } else { &self.real_name }
+        if self.real_name.is_empty() {
+            &self.name
+        } else {
+            &self.real_name
+        }
     }
 }
 
@@ -32,14 +36,23 @@ fn wheel() -> Vec<String> {
         .lines()
         .find(|l| l.starts_with("wheel:"))
         .and_then(|l| l.rsplit(':').next())
-        .map(|m| m.split(',').filter(|s| !s.is_empty()).map(str::to_string).collect())
+        .map(|m| {
+            m.split(',')
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
 pub fn current_uid() -> u32 {
     std::fs::read_to_string("/proc/self/status")
         .ok()
-        .and_then(|s| s.lines().find(|l| l.starts_with("Uid:")).and_then(|l| l.split_whitespace().nth(1)?.parse().ok()))
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("Uid:"))
+                .and_then(|l| l.split_whitespace().nth(1)?.parse().ok())
+        })
         .unwrap_or(u32::MAX)
 }
 
@@ -56,7 +69,8 @@ pub fn users() -> Vec<User> {
                 return None;
             }
             let uid: u32 = f[2].parse().ok()?;
-            if !(1000..60000).contains(&uid) || f[6].ends_with("nologin") || f[6].ends_with("false") {
+            if !(1000..60000).contains(&uid) || f[6].ends_with("nologin") || f[6].ends_with("false")
+            {
                 return None;
             }
             Some(User {
@@ -77,7 +91,13 @@ const ACCOUNTS: &str = "org.freedesktop.Accounts";
 
 fn user_path(conn: &Connection, uid: u32) -> Result<OwnedObjectPath, String> {
     let r = conn
-        .call_method(Some(ACCOUNTS), "/org/freedesktop/Accounts", Some(ACCOUNTS), "FindUserById", &(uid as i64,))
+        .call_method(
+            Some(ACCOUNTS),
+            "/org/freedesktop/Accounts",
+            Some(ACCOUNTS),
+            "FindUserById",
+            &(uid as i64,),
+        )
         .map_err(bus_err)?;
     r.body().deserialize().map_err(|e| e.to_string())
 }
@@ -86,7 +106,9 @@ pub fn valid_name(name: &str) -> bool {
     let mut c = name.chars();
     c.next().is_some_and(|f| f.is_ascii_lowercase() || f == '_')
         && name.len() <= 32
-        && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
 }
 
 /// Make a new account and set its password.
@@ -94,21 +116,42 @@ pub fn create(name: &str, real_name: &str, admin: bool, password: &str) -> Resul
     if !valid_name(name) {
         return Err("Use lowercase letters, digits, - and _, starting with a letter.".into());
     }
-    if users().iter().any(|u| u.name == name) || std::fs::read_to_string("/etc/passwd").unwrap_or_default().lines().any(|l| l.starts_with(&format!("{name}:"))) {
+    if users().iter().any(|u| u.name == name)
+        || std::fs::read_to_string("/etc/passwd")
+            .unwrap_or_default()
+            .lines()
+            .any(|l| l.starts_with(&format!("{name}:")))
+    {
         return Err(format!("There's already an account called {name}."));
     }
     let conn = Connection::system().map_err(bus_err)?;
     let r = conn
-        .call_method(Some(ACCOUNTS), "/org/freedesktop/Accounts", Some(ACCOUNTS), "CreateUser", &(name, real_name, admin as i32))
+        .call_method(
+            Some(ACCOUNTS),
+            "/org/freedesktop/Accounts",
+            Some(ACCOUNTS),
+            "CreateUser",
+            &(name, real_name, admin as i32),
+        )
         .map_err(bus_err)?;
     let path: OwnedObjectPath = r.body().deserialize().map_err(|e| e.to_string())?;
     set_password_at(&conn, &path, password)
 }
 
-fn set_password_at(conn: &Connection, path: &OwnedObjectPath, password: &str) -> Result<(), String> {
+fn set_password_at(
+    conn: &Connection,
+    path: &OwnedObjectPath,
+    password: &str,
+) -> Result<(), String> {
     let hashed = hash_password(password)?;
-    conn.call_method(Some(ACCOUNTS), path.as_str(), Some("org.freedesktop.Accounts.User"), "SetPassword", &(hashed.as_str(), ""))
-        .map_err(bus_err)?;
+    conn.call_method(
+        Some(ACCOUNTS),
+        path.as_str(),
+        Some("org.freedesktop.Accounts.User"),
+        "SetPassword",
+        &(hashed.as_str(), ""),
+    )
+    .map_err(bus_err)?;
     Ok(())
 }
 
@@ -121,16 +164,28 @@ pub fn set_password(uid: u32, password: &str) -> Result<(), String> {
 pub fn set_admin(uid: u32, admin: bool) -> Result<(), String> {
     let conn = Connection::system().map_err(bus_err)?;
     let path = user_path(&conn, uid)?;
-    conn.call_method(Some(ACCOUNTS), path.as_str(), Some("org.freedesktop.Accounts.User"), "SetAccountType", &(admin as i32,))
-        .map_err(bus_err)?;
+    conn.call_method(
+        Some(ACCOUNTS),
+        path.as_str(),
+        Some("org.freedesktop.Accounts.User"),
+        "SetAccountType",
+        &(admin as i32,),
+    )
+    .map_err(bus_err)?;
     Ok(())
 }
 
 pub fn set_real_name(uid: u32, real_name: &str) -> Result<(), String> {
     let conn = Connection::system().map_err(bus_err)?;
     let path = user_path(&conn, uid)?;
-    conn.call_method(Some(ACCOUNTS), path.as_str(), Some("org.freedesktop.Accounts.User"), "SetRealName", &(real_name,))
-        .map_err(bus_err)?;
+    conn.call_method(
+        Some(ACCOUNTS),
+        path.as_str(),
+        Some("org.freedesktop.Accounts.User"),
+        "SetRealName",
+        &(real_name,),
+    )
+    .map_err(bus_err)?;
     Ok(())
 }
 
@@ -140,8 +195,14 @@ pub fn delete(uid: u32, remove_files: bool) -> Result<(), String> {
         return Err("You can't delete the account you're using.".into());
     }
     let conn = Connection::system().map_err(bus_err)?;
-    conn.call_method(Some(ACCOUNTS), "/org/freedesktop/Accounts", Some(ACCOUNTS), "DeleteUser", &(uid as i64, remove_files))
-        .map_err(bus_err)?;
+    conn.call_method(
+        Some(ACCOUNTS),
+        "/org/freedesktop/Accounts",
+        Some(ACCOUNTS),
+        "DeleteUser",
+        &(uid as i64, remove_files),
+    )
+    .map_err(bus_err)?;
     Ok(())
 }
 
@@ -154,26 +215,53 @@ pub fn hash_password(password: &str) -> Result<String, String> {
         return Err("Bad password".into());
     }
     use std::ffi::c_char;
-    type GenSalt = unsafe extern "C" fn(*const c_char, u64, *const c_char, i32, *mut c_char, i32) -> *mut c_char;
+    type GenSalt = unsafe extern "C" fn(
+        *const c_char,
+        u64,
+        *const c_char,
+        i32,
+        *mut c_char,
+        i32,
+    ) -> *mut c_char;
     type CryptRn = unsafe extern "C" fn(*const c_char, *const c_char, *mut u8, i32) -> *mut c_char;
     // SAFETY: libxcrypt's documented API; buffers are sized as it asks
     // (CRYPT_GENSALT_OUTPUT_SIZE = 192, sizeof(struct crypt_data) = 32768).
     unsafe {
         let lib = libloading::Library::new("libcrypt.so.2").map_err(|e| e.to_string())?;
-        let gensalt: libloading::Symbol<GenSalt> = lib.get(b"crypt_gensalt_rn\0").map_err(|e| e.to_string())?;
-        let crypt: libloading::Symbol<CryptRn> = lib.get(b"crypt_rn\0").map_err(|e| e.to_string())?;
+        let gensalt: libloading::Symbol<GenSalt> =
+            lib.get(b"crypt_gensalt_rn\0").map_err(|e| e.to_string())?;
+        let crypt: libloading::Symbol<CryptRn> =
+            lib.get(b"crypt_rn\0").map_err(|e| e.to_string())?;
         let mut salt: Vec<c_char> = vec![0; 192];
-        if gensalt(std::ptr::null(), 0, std::ptr::null(), 0, salt.as_mut_ptr(), salt.len() as i32).is_null() {
+        if gensalt(
+            std::ptr::null(),
+            0,
+            std::ptr::null(),
+            0,
+            salt.as_mut_ptr(),
+            salt.len() as i32,
+        )
+        .is_null()
+        {
             return Err("Couldn't make a password salt".into());
         }
         let pw = std::ffi::CString::new(password).map_err(|e| e.to_string())?;
         let mut data = vec![0u8; 32768];
-        let out = crypt(pw.as_ptr(), salt.as_ptr(), data.as_mut_ptr(), data.len() as i32);
+        let out = crypt(
+            pw.as_ptr(),
+            salt.as_ptr(),
+            data.as_mut_ptr(),
+            data.len() as i32,
+        );
         if out.is_null() {
             return Err("Couldn't hash the password".into());
         }
         let s = std::ffi::CStr::from_ptr(out).to_string_lossy().to_string();
-        if s.starts_with('*') { Err("Couldn't hash the password".into()) } else { Ok(s) }
+        if s.starts_with('*') {
+            Err("Couldn't hash the password".into())
+        } else {
+            Ok(s)
+        }
     }
 }
 
@@ -196,7 +284,9 @@ pub const RESTRICTIONS_DIR: &str = "/etc/ferrite/restrictions";
 pub const USAGE_DIR: &str = "/var/lib/ferrite/usage";
 
 pub fn restrictions(user: &str) -> Option<Restrictions> {
-    let text = std::fs::read_to_string(PathBuf::from(RESTRICTIONS_DIR).join(format!("{user}.toml"))).ok()?;
+    let text =
+        std::fs::read_to_string(PathBuf::from(RESTRICTIONS_DIR).join(format!("{user}.toml")))
+            .ok()?;
     toml::from_str(&text).ok()
 }
 
@@ -206,16 +296,19 @@ pub fn restrictions_to_toml(r: &Restrictions) -> String {
 
 /// Minutes `user` has used today, as counted by `ferrite-admin enforce`.
 pub fn minutes_used_today(user: &str) -> u32 {
-    let map: BTreeMap<String, u32> = std::fs::read_to_string(PathBuf::from(USAGE_DIR).join(format!("{user}.toml")))
-        .ok()
-        .and_then(|t| toml::from_str(&t).ok())
-        .unwrap_or_default();
+    let map: BTreeMap<String, u32> =
+        std::fs::read_to_string(PathBuf::from(USAGE_DIR).join(format!("{user}.toml")))
+            .ok()
+            .and_then(|t| toml::from_str(&t).ok())
+            .unwrap_or_default();
     map.get(&today()).copied().unwrap_or(0)
 }
 
 /// YYYY-MM-DD in local time, without a date crate: `date` knows the zone.
 pub fn today() -> String {
-    crate::run(&["date", "+%F"]).map(|s| s.trim().to_string()).unwrap_or_default()
+    crate::run(&["date", "+%F"])
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
 }
 
 /// Change restrictions (None = lift them), via the root helper.
@@ -223,7 +316,14 @@ pub fn set_restrictions(user: &str, r: Option<&Restrictions>) -> Result<(), Stri
     let mut cmd = vec!["pkexec".to_string(), "/usr/libexec/ferrite-admin".into()];
     match r {
         Some(r) => {
-            cmd.extend(["restrict".into(), user.into(), "--minutes".into(), r.daily_minutes.to_string(), "--apps".into(), r.apps.join(",")]);
+            cmd.extend([
+                "restrict".into(),
+                user.into(),
+                "--minutes".into(),
+                r.daily_minutes.to_string(),
+                "--apps".into(),
+                r.apps.join(","),
+            ]);
             if r.software {
                 cmd.push("--software".into());
             }

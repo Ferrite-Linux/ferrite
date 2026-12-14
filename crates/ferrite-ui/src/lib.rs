@@ -8,23 +8,25 @@
 
 pub mod canvas;
 pub mod cursor;
+pub mod editor;
 pub mod glyphs;
 pub mod icons;
+pub mod picker;
 pub mod theme;
 pub mod ui;
 pub mod wallpaper;
-pub mod widgets;
-pub mod editor;
-pub mod picker;
 #[cfg(feature = "wayland")]
 mod wayland;
+pub mod widgets;
 
 pub use canvas::{FontWeight, Rect, TextEngine};
 pub use glyphs::Glyph;
-pub use widgets::{MenuItem, TabEvent};
 pub use icons::Image;
 pub use theme::{Color, Shadow, Theme, elevation, radius, size, space};
-pub use ui::{ButtonKind, Clip, Input, Key, Mods, Pasted, Row, StepState, Ui, UiMemory, check_mark};
+pub use ui::{
+    ButtonKind, Clip, Input, Key, Mods, Pasted, Row, StepState, Ui, UiMemory, check_mark,
+};
+pub use widgets::{MenuItem, TabEvent};
 
 #[derive(Clone, Debug)]
 pub struct WindowOptions {

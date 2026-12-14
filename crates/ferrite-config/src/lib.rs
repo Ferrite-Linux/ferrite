@@ -124,7 +124,13 @@ pub struct NightLight {
 
 impl Default for NightLight {
     fn default() -> Self {
-        Self { enabled: false, temperature: 4000, scheduled: false, from: "20:00".into(), to: "07:00".into() }
+        Self {
+            enabled: false,
+            temperature: 4000,
+            scheduled: false,
+            from: "20:00".into(),
+            to: "07:00".into(),
+        }
     }
 }
 
@@ -138,8 +144,14 @@ impl NightLight {
             let (h, m) = s.split_once(':')?;
             Some(h.trim().parse::<u32>().ok()? * 60 + m.trim().parse::<u32>().ok()?)
         };
-        let (Some(a), Some(b)) = (parse(&self.from), parse(&self.to)) else { return self.enabled };
-        if a <= b { (a..b).contains(&minutes) } else { minutes >= a || minutes < b }
+        let (Some(a), Some(b)) = (parse(&self.from), parse(&self.to)) else {
+            return self.enabled;
+        };
+        if a <= b {
+            (a..b).contains(&minutes)
+        } else {
+            minutes >= a || minutes < b
+        }
     }
 }
 
@@ -153,7 +165,15 @@ pub struct Launcher {
 impl Default for Launcher {
     fn default() -> Self {
         Self {
-            favorites: ["ferrite-files", "ferrite-text", "osmium", "ferrite-settings", "Alacritty"].map(String::from).to_vec(),
+            favorites: [
+                "ferrite-files",
+                "ferrite-text",
+                "osmium",
+                "ferrite-settings",
+                "Alacritty",
+            ]
+            .map(String::from)
+            .to_vec(),
         }
     }
 }
@@ -178,7 +198,15 @@ pub struct Accessibility {
 
 impl Default for Accessibility {
     fn default() -> Self {
-        Self { high_contrast: false, large_text: false, screen_reader: false, zoom: 1.0, sticky_keys: false, reduce_motion: false, cursor_size: 1.0 }
+        Self {
+            high_contrast: false,
+            large_text: false,
+            screen_reader: false,
+            zoom: 1.0,
+            sticky_keys: false,
+            reduce_motion: false,
+            cursor_size: 1.0,
+        }
     }
 }
 
@@ -193,7 +221,11 @@ pub struct Windows {
 
 impl Default for Windows {
     fn default() -> Self {
-        Self { workspaces: 4, edge_snapping: true, animations: true }
+        Self {
+            workspaces: 4,
+            edge_snapping: true,
+            animations: true,
+        }
     }
 }
 
@@ -215,11 +247,23 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("screenshot-area", "Screenshot of an area", "Shift+Print"),
     ("workspace-next", "Next workspace", "Super+Page_Down"),
     ("workspace-prev", "Previous workspace", "Super+Page_Up"),
-    ("move-next", "Move window to next workspace", "Super+Shift+Page_Down"),
-    ("move-prev", "Move window to previous workspace", "Super+Shift+Page_Up"),
+    (
+        "move-next",
+        "Move window to next workspace",
+        "Super+Shift+Page_Down",
+    ),
+    (
+        "move-prev",
+        "Move window to previous workspace",
+        "Super+Shift+Page_Up",
+    ),
     ("zoom-in", "Zoom in", "Super+Alt+equal"),
     ("zoom-out", "Zoom out", "Super+Alt+minus"),
-    ("screen-reader", "Turn the screen reader on or off", "Super+Alt+S"),
+    (
+        "screen-reader",
+        "Turn the screen reader on or off",
+        "Super+Alt+S",
+    ),
 ];
 
 impl Config {
@@ -228,7 +272,12 @@ impl Config {
         self.shortcuts
             .get(action)
             .cloned()
-            .or_else(|| SHORTCUTS.iter().find(|s| s.0 == action).map(|s| s.2.to_string()))
+            .or_else(|| {
+                SHORTCUTS
+                    .iter()
+                    .find(|s| s.0 == action)
+                    .map(|s| s.2.to_string())
+            })
             .unwrap_or_default()
     }
 }

@@ -7,11 +7,13 @@ use std::time::Instant;
 
 use ferrite_ui::picker::{FilePicker, Picked};
 use ferrite_ui::theme::text;
-use ferrite_ui::{App, Color, FontWeight, Glyph, Image, Key, Rect, Ui, WindowOptions, radius, space};
+use ferrite_ui::{
+    App, Color, FontWeight, Glyph, Image, Key, Rect, Ui, WindowOptions, radius, space,
+};
 
 const EXTS: &[&str] = &[
-    "mp4", "mkv", "webm", "mov", "avi", "m4v", "ogv", "mpg", "mpeg", "ts", "wmv", "flv", "3gp", "mp3", "flac", "ogg", "oga", "opus", "wav", "m4a",
-    "aac", "wma", "aiff", "ape", "mka",
+    "mp4", "mkv", "webm", "mov", "avi", "m4v", "ogv", "mpg", "mpeg", "ts", "wmv", "flv", "3gp",
+    "mp3", "flac", "ogg", "oga", "opus", "wav", "m4a", "aac", "wma", "aiff", "ape", "mka",
 ];
 const BAR_H: f32 = 84.0;
 
@@ -41,12 +43,18 @@ struct Media {
 }
 
 fn is_media(p: &Path) -> bool {
-    p.extension().and_then(|e| e.to_str()).is_some_and(|e| EXTS.contains(&e.to_ascii_lowercase().as_str()))
+    p.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| EXTS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 fn clock(s: f64) -> String {
     let s = s.max(0.0) as u64;
-    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
 }
 
 impl Media {
@@ -84,10 +92,15 @@ impl Media {
     }
 
     fn play(&mut self) {
-        let Some(p) = self.playlist.get(self.index).cloned() else { return };
+        let Some(p) = self.playlist.get(self.index).cloned() else {
+            return;
+        };
         self.error = None;
         self.frame = None;
-        self.title = p.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        self.title = p
+            .file_stem()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
         if let Ok(pl) = &self.player {
             pl.load(&p.to_string_lossy());
         }
@@ -125,7 +138,11 @@ impl Media {
 
 impl App for Media {
     fn title(&self) -> Option<String> {
-        Some(if self.title.is_empty() { "Media".into() } else { format!("{} — Media", self.title) })
+        Some(if self.title.is_empty() {
+            "Media".into()
+        } else {
+            format!("{} — Media", self.title)
+        })
     }
 
     fn fullscreen(&self) -> Option<bool> {
@@ -159,11 +176,17 @@ impl App for Media {
         let dur = p.double("duration").unwrap_or(0.0);
         let paused = p.flag("pause").unwrap_or(true);
         // keep-open pauses at the end: move on through the playlist.
-        if p.flag("eof-reached").unwrap_or(false) && self.index + 1 < self.playlist.len() && !self.seeking {
+        if p.flag("eof-reached").unwrap_or(false)
+            && self.index + 1 < self.playlist.len()
+            && !self.seeking
+        {
             self.index += 1;
             let next = self.playlist[self.index].to_string_lossy().to_string();
             p.load(&next);
-            self.title = self.playlist[self.index].file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            self.title = self.playlist[self.index]
+                .file_stem()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
             self.frame = None;
         }
         self.has_video = p.int("dwidth").unwrap_or(0) > 0;
@@ -179,7 +202,10 @@ impl App for Media {
             redraw = true;
             self.frame_size = (0, 0); // draw anew in frame()
         }
-        if !self.paused && self.last_motion.elapsed().as_secs_f32() > 2.5 && self.last_motion.elapsed().as_secs_f32() < 3.0 {
+        if !self.paused
+            && self.last_motion.elapsed().as_secs_f32() > 2.5
+            && self.last_motion.elapsed().as_secs_f32() < 3.0
+        {
             redraw = true;
         }
         redraw
@@ -189,20 +215,37 @@ impl App for Media {
         let t = ui.theme.clone();
         let (w, h) = (ui.width(), ui.area.h);
         let full = Rect::new(0.0, 0.0, w, h);
-        ui.fill(full, 0.0, if self.has_video { Color::hex(0x000000) } else { t.bg });
+        ui.fill(
+            full,
+            0.0,
+            if self.has_video {
+                Color::hex(0x000000)
+            } else {
+                t.bg
+            },
+        );
         if ui.input.pointer != self.last_pointer {
             self.last_pointer = ui.input.pointer;
             self.last_motion = Instant::now();
         }
         let modal = self.picker.is_some();
-        let show_controls = !self.has_video || self.paused || self.last_motion.elapsed().as_secs_f32() < 2.5 || ui.input.pointer.is_some_and(|p| p.1 > h - BAR_H);
-        let video_area = if self.has_video && !show_controls { full } else { Rect::new(0.0, 0.0, w, h - if self.has_video { 0.0 } else { BAR_H }) };
+        let show_controls = !self.has_video
+            || self.paused
+            || self.last_motion.elapsed().as_secs_f32() < 2.5
+            || ui.input.pointer.is_some_and(|p| p.1 > h - BAR_H);
+        let video_area = if self.has_video && !show_controls {
+            full
+        } else {
+            Rect::new(0.0, 0.0, w, h - if self.has_video { 0.0 } else { BAR_H })
+        };
 
         // ---- picture ----
         match &self.player {
             Err(e) => {
                 let e = e.clone();
-                ui.scope(full.shrink(space::XXL), |ui| ui.empty_state("Can't play media", &e));
+                ui.scope(full.shrink(space::XXL), |ui| {
+                    ui.empty_state("Can't play media", &e)
+                });
             }
             Ok(p) => {
                 if self.has_video {
@@ -211,29 +254,78 @@ impl App for Media {
                     let s = (video_area.w / vw).min(video_area.h / vh);
                     let (dw, dh) = ((vw * s).round() as i32, (vh * s).round() as i32);
                     if (self.frame_size != (dw, dh) || self.frame.is_none())
-                        && p.render(dw, dh, &mut self.buf) {
-                            self.frame = Some(Image::from_rgba(dw as u32, dh as u32, std::mem::take(&mut self.buf)));
-                            self.frame_size = (dw, dh);
-                        }
+                        && p.render(dw, dh, &mut self.buf)
+                    {
+                        self.frame = Some(Image::from_rgba(
+                            dw as u32,
+                            dh as u32,
+                            std::mem::take(&mut self.buf),
+                        ));
+                        self.frame_size = (dw, dh);
+                    }
                     if let Some(img) = &self.frame {
-                        let r = Rect::new((w - img.width as f32) / 2.0, (h - img.height as f32) / 2.0, img.width as f32, img.height as f32);
+                        let r = Rect::new(
+                            (w - img.width as f32) / 2.0,
+                            (h - img.height as f32) / 2.0,
+                            img.width as f32,
+                            img.height as f32,
+                        );
                         ui.image(img, r);
                     }
                 } else if !self.playlist.is_empty() {
                     // Music: a big note and the title.
-                    let c = Rect::new((w - 180.0) / 2.0, (video_area.h - 260.0) / 2.0, 180.0, 180.0);
+                    let c = Rect::new(
+                        (w - 180.0) / 2.0,
+                        (video_area.h - 260.0) / 2.0,
+                        180.0,
+                        180.0,
+                    );
                     ui.fill(c, radius::L * 2.0, t.accent.mix(t.bg, 0.5));
                     ui.glyph(Glyph::Music, c.center(84.0, 84.0), Color::hex(0xffffff));
-                    ui.text_center(&self.title, Rect::new(space::XL, c.bottom() + space::L, w - 2.0 * space::XL, 34.0), text::TITLE2, FontWeight::Semibold, t.text);
-                    if let Some(artist) = p.string("metadata/by-key/Artist").or_else(|| p.string("metadata/by-key/artist")) {
-                        ui.text_center(&artist, Rect::new(space::XL, c.bottom() + space::L + 36.0, w - 2.0 * space::XL, 24.0), text::BODY, FontWeight::Regular, t.text_dim);
+                    ui.text_center(
+                        &self.title,
+                        Rect::new(space::XL, c.bottom() + space::L, w - 2.0 * space::XL, 34.0),
+                        text::TITLE2,
+                        FontWeight::Semibold,
+                        t.text,
+                    );
+                    if let Some(artist) = p
+                        .string("metadata/by-key/Artist")
+                        .or_else(|| p.string("metadata/by-key/artist"))
+                    {
+                        ui.text_center(
+                            &artist,
+                            Rect::new(
+                                space::XL,
+                                c.bottom() + space::L + 36.0,
+                                w - 2.0 * space::XL,
+                                24.0,
+                            ),
+                            text::BODY,
+                            FontWeight::Regular,
+                            t.text_dim,
+                        );
                     }
                 } else {
-                    ui.scope(video_area.shrink(space::XXL), |ui| ui.empty_state("Nothing playing", "Open a video or some music, or double-click one in Files."));
+                    ui.scope(video_area.shrink(space::XXL), |ui| {
+                        ui.empty_state(
+                            "Nothing playing",
+                            "Open a video or some music, or double-click one in Files.",
+                        )
+                    });
                     let bw = ui.button_width("Open…");
-                    let r = Rect::new((w - bw) / 2.0, video_area.h / 2.0 + 60.0, bw, ferrite_ui::size::CONTROL);
+                    let r = Rect::new(
+                        (w - bw) / 2.0,
+                        video_area.h / 2.0 + 60.0,
+                        bw,
+                        ferrite_ui::size::CONTROL,
+                    );
                     if ui.button_at("Open…", r, ferrite_ui::ButtonKind::Primary, true) {
-                        self.picker = Some(FilePicker::open("Open media", EXTS, Some(ferrite_ui::picker::user_dir("VIDEOS"))));
+                        self.picker = Some(FilePicker::open(
+                            "Open media",
+                            EXTS,
+                            Some(ferrite_ui::picker::user_dir("VIDEOS")),
+                        ));
                     }
                 }
                 if let Some(e) = &self.error {
@@ -244,7 +336,10 @@ impl App for Media {
 
         // ---- keys ----
         if !modal {
-            if ui.input.text == " " || ui.input.text == "k" || ui.input.key(Key::Enter) && !self.playlist.is_empty() {
+            if ui.input.text == " "
+                || ui.input.text == "k"
+                || ui.input.key(Key::Enter) && !self.playlist.is_empty()
+            {
                 self.toggle();
             }
             if ui.input.key(Key::Right) || ui.input.text == "l" {
@@ -277,10 +372,20 @@ impl App for Media {
                 self.step(-1);
             }
             if ui.input.ctrl('o') {
-                self.picker = Some(FilePicker::open("Open media", EXTS, self.playlist.get(self.index).and_then(|p| p.parent()).map(Path::to_path_buf)));
+                self.picker = Some(FilePicker::open(
+                    "Open media",
+                    EXTS,
+                    self.playlist
+                        .get(self.index)
+                        .and_then(|p| p.parent())
+                        .map(Path::to_path_buf),
+                ));
             }
             // Click toggles, double-click fullscreen.
-            if ui.input.pressed && ui.input.pointer.is_some_and(|p| p.1 < h - BAR_H) && self.has_video {
+            if ui.input.pressed
+                && ui.input.pointer.is_some_and(|p| p.1 < h - BAR_H)
+                && self.has_video
+            {
                 if ui.input.double_clicked() {
                     self.fullscreen = !self.fullscreen;
                     self.toggle();
@@ -297,7 +402,11 @@ impl App for Media {
                 // Fade into the video.
                 for i in 0..8 {
                     let a = (i as f32 / 8.0 * 200.0) as u8;
-                    ui.fill(Rect::new(0.0, bar.y - 40.0 + i as f32 * 15.5, w, 16.0), 0.0, Color::hex(0x000000).with_alpha(a));
+                    ui.fill(
+                        Rect::new(0.0, bar.y - 40.0 + i as f32 * 15.5, w, 16.0),
+                        0.0,
+                        Color::hex(0x000000).with_alpha(a),
+                    );
                 }
             } else {
                 ui.fill(bar, 0.0, t.chrome);
@@ -309,11 +418,23 @@ impl App for Media {
             let track = Rect::new(sx, bar.y + 18.0, sw, 4.0);
             let hit = Rect::new(track.x - 6.0, track.y - 10.0, track.w + 12.0, 24.0);
             let (hov, _) = ui.interact_at("seekbar", hit);
-            let frac = if self.dur > 0.0 { (self.pos / self.dur).clamp(0.0, 1.0) as f32 } else { 0.0 };
+            let frac = if self.dur > 0.0 {
+                (self.pos / self.dur).clamp(0.0, 1.0) as f32
+            } else {
+                0.0
+            };
             ui.fill(track, 2.0, Color::hex(0xffffff).with_alpha(50));
-            ui.fill(Rect::new(track.x, track.y, track.w * frac, track.h), 2.0, t.accent);
+            ui.fill(
+                Rect::new(track.x, track.y, track.w * frac, track.h),
+                2.0,
+                t.accent,
+            );
             if hov || self.seeking {
-                ui.fill(Rect::new(track.x + track.w * frac - 7.0, track.y - 5.0, 14.0, 14.0), 7.0, Color::hex(0xffffff));
+                ui.fill(
+                    Rect::new(track.x + track.w * frac - 7.0, track.y - 5.0, 14.0, 14.0),
+                    7.0,
+                    Color::hex(0xffffff),
+                );
             }
             if hov && ui.input.pressed {
                 self.seeking = true;
@@ -321,23 +442,57 @@ impl App for Media {
             if self.seeking {
                 if let (Some(p), Ok(pl)) = (ui.input.pointer, &self.player) {
                     let f = ((p.0 - track.x) / track.w).clamp(0.0, 1.0);
-                    pl.command(&["seek", &format!("{}", f * 100.0), "absolute-percent+keyframes"]);
+                    pl.command(&[
+                        "seek",
+                        &format!("{}", f * 100.0),
+                        "absolute-percent+keyframes",
+                    ]);
                 }
                 if !ui.input.down {
                     self.seeking = false;
                 }
             }
-            let fg = if self.has_video { Color::hex(0xffffff) } else { t.text };
-            let dim = if self.has_video { Color::hex(0xffffff).with_alpha(190) } else { t.text_dim };
-            ui.text_in(&clock(self.pos), Rect::new(space::XL, track.y - 9.0, 56.0, 22.0), text::CAPTION, FontWeight::Medium, dim, false);
-            ui.text_in(&clock(self.dur), Rect::new(w - space::XL - 56.0, track.y - 9.0, 56.0, 22.0), text::CAPTION, FontWeight::Medium, dim, true);
+            let fg = if self.has_video {
+                Color::hex(0xffffff)
+            } else {
+                t.text
+            };
+            let dim = if self.has_video {
+                Color::hex(0xffffff).with_alpha(190)
+            } else {
+                t.text_dim
+            };
+            ui.text_in(
+                &clock(self.pos),
+                Rect::new(space::XL, track.y - 9.0, 56.0, 22.0),
+                text::CAPTION,
+                FontWeight::Medium,
+                dim,
+                false,
+            );
+            ui.text_in(
+                &clock(self.dur),
+                Rect::new(w - space::XL - 56.0, track.y - 9.0, 56.0, 22.0),
+                text::CAPTION,
+                FontWeight::Medium,
+                dim,
+                true,
+            );
             // Buttons.
             let cy = bar.y + 38.0;
             let mid = w / 2.0;
             let big = Rect::new(mid - 22.0, cy - 2.0, 44.0, 44.0);
             let (bh, bc) = ui.interact_at("playpause", big);
             ui.fill(big, 22.0, if bh { t.accent_hover } else { t.accent });
-            ui.glyph(if self.paused { Glyph::Play } else { Glyph::Pause }, big.center(22.0, 22.0), t.on_accent);
+            ui.glyph(
+                if self.paused {
+                    Glyph::Play
+                } else {
+                    Glyph::Pause
+                },
+                big.center(22.0, 22.0),
+                t.on_accent,
+            );
             if bc {
                 self.toggle();
             }
@@ -346,27 +501,79 @@ impl App for Media {
                 if hov && enabled {
                     ui.fill(r, 18.0, Color::hex(0xffffff).with_alpha(30));
                 }
-                ui.glyph(g, r.center(20.0, 20.0), if enabled { fg } else { dim.with_alpha(80) });
+                ui.glyph(
+                    g,
+                    r.center(20.0, 20.0),
+                    if enabled { fg } else { dim.with_alpha(80) },
+                );
                 c && enabled
             };
-            if small(ui, "prev", Glyph::SkipBack, Rect::new(mid - 80.0, cy + 2.0, 36.0, 36.0), self.index > 0) {
+            if small(
+                ui,
+                "prev",
+                Glyph::SkipBack,
+                Rect::new(mid - 80.0, cy + 2.0, 36.0, 36.0),
+                self.index > 0,
+            ) {
                 self.step(-1);
             }
-            if small(ui, "next", Glyph::SkipForward, Rect::new(mid + 44.0, cy + 2.0, 36.0, 36.0), self.index + 1 < self.playlist.len()) {
+            if small(
+                ui,
+                "next",
+                Glyph::SkipForward,
+                Rect::new(mid + 44.0, cy + 2.0, 36.0, 36.0),
+                self.index + 1 < self.playlist.len(),
+            ) {
                 self.step(1);
             }
             // Left: open and the title.
-            if small(ui, "open", Glyph::FolderOpen, Rect::new(space::L, cy + 2.0, 36.0, 36.0), true) {
-                self.picker = Some(FilePicker::open("Open media", EXTS, self.playlist.get(self.index).and_then(|p| p.parent()).map(Path::to_path_buf).or_else(|| Some(ferrite_ui::picker::user_dir("VIDEOS")))));
+            if small(
+                ui,
+                "open",
+                Glyph::FolderOpen,
+                Rect::new(space::L, cy + 2.0, 36.0, 36.0),
+                true,
+            ) {
+                self.picker = Some(FilePicker::open(
+                    "Open media",
+                    EXTS,
+                    self.playlist
+                        .get(self.index)
+                        .and_then(|p| p.parent())
+                        .map(Path::to_path_buf)
+                        .or_else(|| Some(ferrite_ui::picker::user_dir("VIDEOS"))),
+                ));
             }
             if self.has_video {
-                ui.text_in(&self.title, Rect::new(space::L + 44.0, cy + 2.0, mid - 140.0, 36.0), text::SMALL, FontWeight::Medium, fg, false);
+                ui.text_in(
+                    &self.title,
+                    Rect::new(space::L + 44.0, cy + 2.0, mid - 140.0, 36.0),
+                    text::SMALL,
+                    FontWeight::Medium,
+                    fg,
+                    false,
+                );
             } else if self.playlist.len() > 1 {
-                ui.text_in(&format!("{} of {}", self.index + 1, self.playlist.len()), Rect::new(space::L + 44.0, cy + 2.0, mid - 140.0, 36.0), text::SMALL, FontWeight::Regular, dim, false);
+                ui.text_in(
+                    &format!("{} of {}", self.index + 1, self.playlist.len()),
+                    Rect::new(space::L + 44.0, cy + 2.0, mid - 140.0, 36.0),
+                    text::SMALL,
+                    FontWeight::Regular,
+                    dim,
+                    false,
+                );
             }
             // Right: volume, fullscreen.
             let mut rx = w - space::L - 36.0;
-            if self.has_video && small(ui, "fs", Glyph::Fullscreen, Rect::new(rx, cy + 2.0, 36.0, 36.0), true) {
+            if self.has_video
+                && small(
+                    ui,
+                    "fs",
+                    Glyph::Fullscreen,
+                    Rect::new(rx, cy + 2.0, 36.0, 36.0),
+                    true,
+                )
+            {
                 self.fullscreen = !self.fullscreen;
             }
             if self.has_video {
@@ -375,19 +582,33 @@ impl App for Media {
             let vol_w = 90.0;
             let vt = Rect::new(rx - vol_w - 4.0, cy + 18.0, vol_w, 4.0);
             ui.fill(vt, 2.0, Color::hex(0xffffff).with_alpha(50));
-            let vf = if self.muted { 0.0 } else { (self.volume / 100.0).clamp(0.0, 1.3) as f32 / 1.3 };
+            let vf = if self.muted {
+                0.0
+            } else {
+                (self.volume / 100.0).clamp(0.0, 1.3) as f32 / 1.3
+            };
             ui.fill(Rect::new(vt.x, vt.y, vt.w * vf, vt.h), 2.0, fg);
             let vhit = Rect::new(vt.x - 4.0, vt.y - 10.0, vt.w + 8.0, 24.0);
             let (vh, _) = ui.interact_at("volume", vhit);
-            if vh && ui.input.down
+            if vh
+                && ui.input.down
                 && let (Some(p), Ok(pl)) = (ui.input.pointer, &self.player)
             {
                 let f = ((p.0 - vt.x) / vt.w).clamp(0.0, 1.0) * 130.0;
                 pl.set("volume", &format!("{f:.0}"));
                 pl.set("mute", "no");
             }
-            if small(ui, "mute", if self.muted || self.volume < 1.0 { Glyph::VolumeMute } else { Glyph::Volume }, Rect::new(vt.x - 42.0, cy + 2.0, 36.0, 36.0), true)
-                && let Ok(pl) = &self.player
+            if small(
+                ui,
+                "mute",
+                if self.muted || self.volume < 1.0 {
+                    Glyph::VolumeMute
+                } else {
+                    Glyph::Volume
+                },
+                Rect::new(vt.x - 42.0, cy + 2.0, 36.0, 36.0),
+                true,
+            ) && let Ok(pl) = &self.player
             {
                 pl.set("mute", if self.muted { "no" } else { "yes" });
             }
@@ -416,7 +637,12 @@ impl Media {
         let mut list: Vec<PathBuf> = path
             .parent()
             .and_then(|d| std::fs::read_dir(d).ok())
-            .map(|rd| rd.flatten().map(|e| e.path()).filter(|x| is_media(x)).collect())
+            .map(|rd| {
+                rd.flatten()
+                    .map(|e| e.path())
+                    .filter(|x| is_media(x))
+                    .collect()
+            })
             .unwrap_or_default();
         list.sort();
         if !list.iter().any(|x| x == path) {
@@ -434,7 +660,10 @@ fn main() {
         let dir = PathBuf::from(args.get(i + 1).cloned().unwrap_or_else(|| ".".into()));
         let _ = std::fs::create_dir_all(&dir);
         let mut app = Media::new(Vec::new());
-        app.playlist = vec![PathBuf::from("/music/Evening.flac"), PathBuf::from("/music/Morning.flac")];
+        app.playlist = vec![
+            PathBuf::from("/music/Evening.flac"),
+            PathBuf::from("/music/Morning.flac"),
+        ];
         app.title = "Evening".into();
         app.dur = 214.0;
         app.pos = 81.0;
@@ -460,7 +689,12 @@ fn main() {
         .map(|a| ferrite_desktop::uri_to_path(a).unwrap_or_else(|| PathBuf::from(a)))
         .map(|p| std::path::absolute(&p).unwrap_or(p))
         .collect();
-    let options = WindowOptions { title: "Media".into(), app_id: "org.ferrite.Media".into(), size: (960, 600), fullscreen: false };
+    let options = WindowOptions {
+        title: "Media".into(),
+        app_id: "org.ferrite.Media".into(),
+        size: (960, 600),
+        fullscreen: false,
+    };
     if let Err(e) = ferrite_ui::run(Box::new(Media::new(files)), options) {
         eprintln!("ferrite-media: {e}");
         std::process::exit(1);

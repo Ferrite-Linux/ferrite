@@ -9,7 +9,9 @@ use crate::ui::{ButtonKind, Key, Ui};
 use crate::widgets::LIST_ROW;
 
 pub fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into())
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| "/".into())
 }
 
 /// An XDG user folder ("DESKTOP", "DOCUMENTS", "DOWNLOAD", "MUSIC",
@@ -20,7 +22,9 @@ pub fn user_dir(kind: &str) -> PathBuf {
     let key = format!("XDG_{kind}_DIR=");
     for l in cfg.lines() {
         if let Some(v) = l.strip_prefix(&key) {
-            let v = v.trim_matches('"').replace("$HOME", &home.to_string_lossy());
+            let v = v
+                .trim_matches('"')
+                .replace("$HOME", &home.to_string_lossy());
             return PathBuf::from(v);
         }
     }
@@ -59,7 +63,11 @@ pub fn places() -> Vec<(String, Glyph, PathBuf)> {
 pub fn human_size(n: u64) -> String {
     const U: [&str; 5] = ["bytes", "KB", "MB", "GB", "TB"];
     if n < 1000 {
-        return if n == 1 { "1 byte".into() } else { format!("{n} bytes") };
+        return if n == 1 {
+            "1 byte".into()
+        } else {
+            format!("{n} bytes")
+        };
     }
     let mut v = n as f64;
     let mut i = 0;
@@ -67,7 +75,11 @@ pub fn human_size(n: u64) -> String {
         v /= 1000.0;
         i += 1;
     }
-    if v < 10.0 { format!("{v:.1} {}", U[i]) } else { format!("{v:.0} {}", U[i]) }
+    if v < 10.0 {
+        format!("{v:.1} {}", U[i])
+    } else {
+        format!("{v:.0} {}", U[i])
+    }
 }
 
 /// The glyph for a file name.
@@ -75,14 +87,22 @@ pub fn file_glyph(path: &Path, is_dir: bool) -> Glyph {
     if is_dir {
         return Glyph::Folder;
     }
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
     match ext.as_str() {
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "tif" | "tiff" | "ico" | "avif" => Glyph::Image,
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "tif" | "tiff" | "ico"
+        | "avif" => Glyph::Image,
         "mp3" | "flac" | "ogg" | "opus" | "wav" | "m4a" | "aac" => Glyph::Music,
         "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" => Glyph::Video,
-        "zip" | "tar" | "gz" | "tgz" | "xz" | "zst" | "bz2" | "7z" | "rar" | "rpm" => Glyph::Archive,
+        "zip" | "tar" | "gz" | "tgz" | "xz" | "zst" | "bz2" | "7z" | "rar" | "rpm" => {
+            Glyph::Archive
+        }
         "pdf" | "epub" => Glyph::Book,
-        "rs" | "c" | "h" | "cpp" | "py" | "js" | "ts" | "sh" | "json" | "toml" | "yaml" | "yml" | "html" | "css" | "go" | "java" => Glyph::Code,
+        "rs" | "c" | "h" | "cpp" | "py" | "js" | "ts" | "sh" | "json" | "toml" | "yaml" | "yml"
+        | "html" | "css" | "go" | "java" => Glyph::Code,
         "txt" | "md" | "log" | "conf" | "ini" | "csv" => Glyph::FileText,
         _ => Glyph::File,
     }
@@ -178,18 +198,31 @@ impl FilePicker {
                         if self.mode == PickMode::Folder {
                             continue;
                         }
-                        let ext = path.extension().and_then(|x| x.to_str()).unwrap_or("").to_ascii_lowercase();
+                        let ext = path
+                            .extension()
+                            .and_then(|x| x.to_str())
+                            .unwrap_or("")
+                            .to_ascii_lowercase();
                         if !self.filter.is_empty() && !self.filter.contains(&ext) {
                             continue;
                         }
                     }
-                    entries.push(Entry { name, path, dir: is_dir, size: meta.map(|m| m.len()).unwrap_or(0) });
+                    entries.push(Entry {
+                        name,
+                        path,
+                        dir: is_dir,
+                        size: meta.map(|m| m.len()).unwrap_or(0),
+                    });
                 }
                 self.error = None;
             }
             Err(e) => self.error = Some(format!("Can't open this folder: {e}")),
         }
-        entries.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        entries.sort_by(|a, b| {
+            b.dir
+                .cmp(&a.dir)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
         self.entries = entries;
         self.dir = dir;
         self.selected = None;
@@ -233,7 +266,14 @@ impl<'a, 'p> Ui<'a, 'p> {
         let h = (wh - 80.0).clamp(300.0, 560.0);
         self.dialog(w, h, |ui, r| {
             // Title row.
-            ui.draw_text(&p.title, r.x, r.y - 4.0, text::TITLE3, FontWeight::Semibold, t.text);
+            ui.draw_text(
+                &p.title,
+                r.x,
+                r.y - 4.0,
+                text::TITLE3,
+                FontWeight::Semibold,
+                t.text,
+            );
             let top = r.y + 32.0;
             let side_w = if r.w > 560.0 { 168.0 } else { 0.0 };
             // Places.
@@ -247,7 +287,13 @@ impl<'a, 'p> Ui<'a, 'p> {
                     y += 34.0;
                 }
                 let rr = Rect::new(r.x - space::S, y, side_w, 32.0);
-                if ui.sidebar_item("place:/", Glyph::Disk, "Computer", rr, p.dir == Path::new("/")) {
+                if ui.sidebar_item(
+                    "place:/",
+                    Glyph::Disk,
+                    "Computer",
+                    rr,
+                    p.dir == Path::new("/"),
+                ) {
                     p.go("/".into());
                 }
             }
@@ -256,16 +302,47 @@ impl<'a, 'p> Ui<'a, 'p> {
             // Path bar: up, then the folder's path.
             let bar = Rect::new(cx, top, cw, size::CONTROL_S + 4.0);
             let up_enabled = p.dir.parent().is_some();
-            if ui.icon_button("picker/up", Glyph::ArrowUp, Rect::new(bar.x, bar.y, bar.h, bar.h), false, up_enabled)
-                && let Some(parent) = p.dir.parent()
+            if ui.icon_button(
+                "picker/up",
+                Glyph::ArrowUp,
+                Rect::new(bar.x, bar.y, bar.h, bar.h),
+                false,
+                up_enabled,
+            ) && let Some(parent) = p.dir.parent()
             {
                 p.go(parent.to_path_buf());
             }
-            let shown = p.dir.to_string_lossy().replacen(&home().to_string_lossy().to_string(), "~", 1);
-            ui.text_in(&shown, Rect::new(bar.x + bar.h + space::S, bar.y, bar.w - bar.h - space::S, bar.h), text::SMALL, FontWeight::Medium, t.text_dim, false);
+            let shown =
+                p.dir
+                    .to_string_lossy()
+                    .replacen(&home().to_string_lossy().to_string(), "~", 1);
+            ui.text_in(
+                &shown,
+                Rect::new(
+                    bar.x + bar.h + space::S,
+                    bar.y,
+                    bar.w - bar.h - space::S,
+                    bar.h,
+                ),
+                text::SMALL,
+                FontWeight::Medium,
+                t.text_dim,
+                false,
+            );
             // The list.
-            let bottom_h = size::CONTROL + space::L + if p.mode == PickMode::Save { size::CONTROL + space::M } else { 0.0 };
-            let list = Rect::new(cx, bar.bottom() + space::S, cw, r.bottom() - bar.bottom() - space::S - bottom_h);
+            let bottom_h = size::CONTROL
+                + space::L
+                + if p.mode == PickMode::Save {
+                    size::CONTROL + space::M
+                } else {
+                    0.0
+                };
+            let list = Rect::new(
+                cx,
+                bar.bottom() + space::S,
+                cw,
+                r.bottom() - bar.bottom() - space::S - bottom_h,
+            );
             ui.fill(list, 8.0, t.field);
             ui.stroke(list, 8.0, 1.0, t.border);
             let inner = list.shrink(space::XS);
@@ -277,16 +354,40 @@ impl<'a, 'p> Ui<'a, 'p> {
             let mut open_now = false;
             for i in first..last {
                 let e = &p.entries[i];
-                let rr = Rect::new(inner.x, inner.y + i as f32 * LIST_ROW - off, inner.w - 8.0, LIST_ROW);
+                let rr = Rect::new(
+                    inner.x,
+                    inner.y + i as f32 * LIST_ROW - off,
+                    inner.w - 8.0,
+                    LIST_ROW,
+                );
                 if rr.bottom() < inner.y || rr.y > inner.bottom() {
                     continue;
                 }
-                let (_, clicked) = ui.list_item(&format!("picker/{}", e.name), rr, p.selected == Some(i));
+                let (_, clicked) =
+                    ui.list_item(&format!("picker/{}", e.name), rr, p.selected == Some(i));
                 let g = file_glyph(&e.path, e.dir);
-                ui.glyph(g, Rect::new(rr.x + space::S, rr.y + 8.0, 16.0, 16.0), if e.dir { t.accent } else { t.text_dim });
-                ui.text_in(&e.name, Rect::new(rr.x + 34.0, rr.y, rr.w - 140.0, rr.h), text::BODY, FontWeight::Regular, t.text, false);
+                ui.glyph(
+                    g,
+                    Rect::new(rr.x + space::S, rr.y + 8.0, 16.0, 16.0),
+                    if e.dir { t.accent } else { t.text_dim },
+                );
+                ui.text_in(
+                    &e.name,
+                    Rect::new(rr.x + 34.0, rr.y, rr.w - 140.0, rr.h),
+                    text::BODY,
+                    FontWeight::Regular,
+                    t.text,
+                    false,
+                );
                 if !e.dir {
-                    ui.text_in(&human_size(e.size), Rect::new(rr.x, rr.y, rr.w - space::S, rr.h), text::SMALL, FontWeight::Regular, t.text_faint, true);
+                    ui.text_in(
+                        &human_size(e.size),
+                        Rect::new(rr.x, rr.y, rr.w - space::S, rr.h),
+                        text::SMALL,
+                        FontWeight::Regular,
+                        t.text_faint,
+                        true,
+                    );
                 }
                 if clicked {
                     p.selected = Some(i);
@@ -302,7 +403,11 @@ impl<'a, 'p> Ui<'a, 'p> {
             ui.clip_text(None);
             // Paint over rows that scrolled outside the list's frame.
             ui.fill(Rect::new(list.x, list.y - 6.0, list.w, 6.0), 0.0, t.surface);
-            ui.fill(Rect::new(list.x, list.bottom(), list.w, 6.0), 0.0, t.surface);
+            ui.fill(
+                Rect::new(list.x, list.bottom(), list.w, 6.0),
+                0.0,
+                t.surface,
+            );
             ui.stroke(list, 8.0, 1.0, t.border);
             ui.scrollbar("picker/list", inner, content_h);
             if p.entries.is_empty() {
@@ -310,7 +415,10 @@ impl<'a, 'p> Ui<'a, 'p> {
                 ui.text_center(&msg, list, text::BODY, FontWeight::Regular, t.text_faint);
             }
             if open_now {
-                let is_dir = p.selected.and_then(|i| p.entries.get(i)).is_some_and(|e| e.dir);
+                let is_dir = p
+                    .selected
+                    .and_then(|i| p.entries.get(i))
+                    .is_some_and(|e| e.dir);
                 if is_dir {
                     let path = p.entries[p.selected.unwrap()].path.clone();
                     p.go(path);
@@ -324,7 +432,13 @@ impl<'a, 'p> Ui<'a, 'p> {
                 if p.first {
                     ui.mem.focus = Some(crate::ui::id("picker/name"));
                 }
-                ui.text_field_at("picker/name", Rect::new(cx, y, cw, size::CONTROL), &mut p.name, "File name", false);
+                ui.text_field_at(
+                    "picker/name",
+                    Rect::new(cx, y, cw, size::CONTROL),
+                    &mut p.name,
+                    "File name",
+                    false,
+                );
                 y += size::CONTROL + space::M;
             }
             p.first = false;
@@ -338,7 +452,13 @@ impl<'a, 'p> Ui<'a, 'p> {
                 PickMode::Folder => true,
                 PickMode::Open => p.selected.is_some(),
             };
-            match ui.buttons_at(Rect::new(cx, y, cw, size::CONTROL), &[("Cancel", ButtonKind::Secondary, true), (label, ButtonKind::Primary, ready)]) {
+            match ui.buttons_at(
+                Rect::new(cx, y, cw, size::CONTROL),
+                &[
+                    ("Cancel", ButtonKind::Secondary, true),
+                    (label, ButtonKind::Primary, ready),
+                ],
+            ) {
                 Some(0) => result = Picked::Cancel,
                 Some(_) => {
                     let r = p.choose();
@@ -359,11 +479,21 @@ impl<'a, 'p> Ui<'a, 'p> {
             if n > 0 {
                 if ui.input.keys.contains(&Key::Down) {
                     p.selected = Some(p.selected.map(|i| (i + 1).min(n - 1)).unwrap_or(0));
-                    ui.scroll_into_view("picker/list", p.selected.unwrap() as f32 * LIST_ROW, LIST_ROW, inner.h);
+                    ui.scroll_into_view(
+                        "picker/list",
+                        p.selected.unwrap() as f32 * LIST_ROW,
+                        LIST_ROW,
+                        inner.h,
+                    );
                 }
                 if ui.input.keys.contains(&Key::Up) {
                     p.selected = Some(p.selected.map(|i| i.saturating_sub(1)).unwrap_or(0));
-                    ui.scroll_into_view("picker/list", p.selected.unwrap() as f32 * LIST_ROW, LIST_ROW, inner.h);
+                    ui.scroll_into_view(
+                        "picker/list",
+                        p.selected.unwrap() as f32 * LIST_ROW,
+                        LIST_ROW,
+                        inner.h,
+                    );
                 }
             }
         });

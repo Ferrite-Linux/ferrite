@@ -295,7 +295,6 @@ pub fn about_slow() -> Result<String, String> {
     Ok(out)
 }
 
-
 /// This computer's name.
 pub fn hostname() -> String {
     std::fs::read_to_string("/etc/hostname")

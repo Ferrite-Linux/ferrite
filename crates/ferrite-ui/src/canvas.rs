@@ -104,17 +104,28 @@ impl TextEngine {
         let mut fonts = FontSystem::new();
         // A real monospace face for code: the image ships Noto Sans Mono;
         // otherwise any face that says it is monospaced.
-        let mono = ["Noto Sans Mono", "JetBrains Mono", "DejaVu Sans Mono", "Liberation Mono", "Source Code Pro"]
-            .into_iter()
-            .find(|n| fonts.db().faces().any(|f| f.families.iter().any(|(m, _)| m == n)))
-            .map(str::to_string)
-            .or_else(|| {
-                fonts
-                    .db()
-                    .faces()
-                    .find(|f| f.monospaced)
-                    .and_then(|f| f.families.first().map(|(n, _)| n.clone()))
-            });
+        let mono = [
+            "Noto Sans Mono",
+            "JetBrains Mono",
+            "DejaVu Sans Mono",
+            "Liberation Mono",
+            "Source Code Pro",
+        ]
+        .into_iter()
+        .find(|n| {
+            fonts
+                .db()
+                .faces()
+                .any(|f| f.families.iter().any(|(m, _)| m == n))
+        })
+        .map(str::to_string)
+        .or_else(|| {
+            fonts
+                .db()
+                .faces()
+                .find(|f| f.monospaced)
+                .and_then(|f| f.families.first().map(|(n, _)| n.clone()))
+        });
         if let Some(m) = mono {
             fonts.db_mut().set_monospace_family(m);
         }
@@ -216,7 +227,12 @@ impl TextEngine {
     ) {
         // At HiDPI, shape and rasterize at the pixel size.
         let k = scale();
-        let (x, y, size, max_width) = (x * k, y * k, size * self.size_scale * k, max_width.map(|m| m * k));
+        let (x, y, size, max_width) = (
+            x * k,
+            y * k,
+            size * self.size_scale * k,
+            max_width.map(|m| m * k),
+        );
         // Shape first (borrows self.layouts), then rasterize with the cache.
         self.layout(text, size, weight, max_width);
         let key = LayoutKey {
@@ -339,13 +355,7 @@ fn paint(color: Color) -> Paint<'static> {
 
 pub fn fill_rect(pix: &mut PixmapMut, r: Rect, radius: f32, color: Color) {
     if let Some(path) = rounded_rect(r, radius) {
-        pix.fill_path(
-            &path,
-            &paint(color),
-            FillRule::Winding,
-            tf(),
-            None,
-        );
+        pix.fill_path(&path, &paint(color), FillRule::Winding, tf(), None);
     }
 }
 
@@ -392,13 +402,7 @@ pub fn fill_rect_corners(pix: &mut PixmapMut, r: Rect, radii: [f32; 4], color: C
     pb.cubic_to(x, y + tl - tl * k, x + tl - tl * k, y, x + tl, y);
     pb.close();
     if let Some(path) = pb.finish() {
-        pix.fill_path(
-            &path,
-            &paint(color),
-            FillRule::Winding,
-            tf(),
-            None,
-        );
+        pix.fill_path(&path, &paint(color), FillRule::Winding, tf(), None);
     }
 }
 
@@ -442,13 +446,7 @@ pub fn stroke_rect(pix: &mut PixmapMut, r: Rect, radius: f32, width: f32, color:
 
 pub fn fill_circle(pix: &mut PixmapMut, cx: f32, cy: f32, radius: f32, color: Color) {
     if let Some(path) = PathBuilder::from_circle(cx, cy, radius) {
-        pix.fill_path(
-            &path,
-            &paint(color),
-            FillRule::Winding,
-            tf(),
-            None,
-        );
+        pix.fill_path(&path, &paint(color), FillRule::Winding, tf(), None);
     }
 }
 
@@ -532,7 +530,11 @@ pub fn draw_logo(pix: &mut PixmapMut, cx: f32, cy: f32, size: f32, body: Color, 
     let u = size / 13.0;
     let p = |x: f32, y: f32| (cx + x * u, cy + y * u);
     // F
-    for (x, y, w, h) in [(-4.0, -3.0, 1.25, 6.0), (-4.0, -3.0, 3.3, 1.2), (-4.0, -0.35, 2.7, 1.1)] {
+    for (x, y, w, h) in [
+        (-4.0, -3.0, 1.25, 6.0),
+        (-4.0, -3.0, 3.3, 1.2),
+        (-4.0, -0.35, 2.7, 1.1),
+    ] {
         let (x, y) = p(x, y);
         fill_rect(pix, Rect::new(x, y, w * u, h * u), u * 0.15, mark);
     }
@@ -574,7 +576,13 @@ pub fn draw_logo(pix: &mut PixmapMut, cx: f32, cy: f32, size: f32, body: Color, 
 /// Draw `img` stretched into `dst` (its size after turning), turned
 /// `turns` quarter turns clockwise, only where it overlaps `clip`. Sharp
 /// pixels when enlarged a lot, smooth otherwise.
-pub fn draw_image_in(pix: &mut PixmapMut, img: &crate::icons::Image, dst: Rect, turns: u8, clip: Rect) {
+pub fn draw_image_in(
+    pix: &mut PixmapMut,
+    img: &crate::icons::Image,
+    dst: Rect,
+    turns: u8,
+    clip: Rect,
+) {
     let Some(src) = tiny_skia::PixmapRef::from_bytes(&img.data, img.width, img.height) else {
         return;
     };
@@ -598,7 +606,10 @@ pub fn draw_image_in(pix: &mut PixmapMut, img: &crate::icons::Image, dst: Rect, 
         }
         2 => {
             let s = dst.w / iw;
-            (s, Transform::from_row(-s, 0.0, 0.0, -s, dst.right(), dst.bottom()))
+            (
+                s,
+                Transform::from_row(-s, 0.0, 0.0, -s, dst.right(), dst.bottom()),
+            )
         }
         _ => {
             let s = dst.w / ih;
@@ -617,7 +628,12 @@ pub fn draw_image_in(pix: &mut PixmapMut, img: &crate::icons::Image, dst: Rect, 
         shader: tiny_skia::Pattern::new(src, tiny_skia::SpreadMode::Pad, quality, 1.0, t),
         ..Default::default()
     };
-    let Some(vis) = tiny_skia::Rect::from_ltrb(vis.left() * k, vis.top() * k, vis.right() * k, vis.bottom() * k) else {
+    let Some(vis) = tiny_skia::Rect::from_ltrb(
+        vis.left() * k,
+        vis.top() * k,
+        vis.right() * k,
+        vis.bottom() * k,
+    ) else {
         return;
     };
     pix.fill_rect(vis, &paint, Transform::identity(), None);

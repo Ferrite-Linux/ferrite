@@ -14,7 +14,11 @@ pub struct Drive {
 
 pub fn list() -> Vec<Drive> {
     let Ok(out) = Command::new("lsblk")
-        .args(["-J", "-o", "PATH,LABEL,SIZE,RM,HOTPLUG,MOUNTPOINT,TYPE,FSTYPE,MODEL"])
+        .args([
+            "-J",
+            "-o",
+            "PATH,LABEL,SIZE,RM,HOTPLUG,MOUNTPOINT,TYPE,FSTYPE,MODEL",
+        ])
         .output()
     else {
         return Vec::new();
@@ -24,15 +28,25 @@ pub fn list() -> Vec<Drive> {
     };
     let mut drives = Vec::new();
     fn walk(dev: &serde_json::Value, removable: bool, model: &str, out: &mut Vec<Drive>) {
-        let rm = removable || dev["rm"].as_bool() == Some(true) || dev["hotplug"].as_bool() == Some(true);
+        let rm = removable
+            || dev["rm"].as_bool() == Some(true)
+            || dev["hotplug"].as_bool() == Some(true);
         let model = dev["model"].as_str().unwrap_or(model).trim().to_string();
-        let has_fs = dev["fstype"].as_str().is_some_and(|f| !f.is_empty() && f != "swap");
+        let has_fs = dev["fstype"]
+            .as_str()
+            .is_some_and(|f| !f.is_empty() && f != "swap");
         if rm && has_fs {
             let size = dev["size"].as_str().unwrap_or("");
             let label = dev["label"]
                 .as_str()
                 .map(str::to_string)
-                .unwrap_or_else(|| if model.is_empty() { format!("{size} drive") } else { format!("{model} {size}") });
+                .unwrap_or_else(|| {
+                    if model.is_empty() {
+                        format!("{size} drive")
+                    } else {
+                        format!("{model} {size}")
+                    }
+                });
             out.push(Drive {
                 device: dev["path"].as_str().unwrap_or("").to_string(),
                 label,
@@ -63,7 +77,10 @@ pub fn mount(device: &str) -> Result<PathBuf, String> {
     {
         return Ok(PathBuf::from(at.trim().trim_end_matches('.')));
     }
-    Err(format!("Couldn't open the drive: {}", String::from_utf8_lossy(&out.stderr).trim()))
+    Err(format!(
+        "Couldn't open the drive: {}",
+        String::from_utf8_lossy(&out.stderr).trim()
+    ))
 }
 
 /// Unmount and power off, so the drive can be pulled out.
@@ -81,7 +98,11 @@ pub fn eject(d: &Drive) -> Result<(), String> {
         });
     }
     // The whole disk (sdb for sdb1).
-    let disk: String = d.device.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches('p').to_string();
+    let disk: String = d
+        .device
+        .trim_end_matches(|c: char| c.is_ascii_digit())
+        .trim_end_matches('p')
+        .to_string();
     let _ = Command::new("udisksctl")
         .args(["power-off", "--no-user-interaction", "-b", &disk])
         .output();

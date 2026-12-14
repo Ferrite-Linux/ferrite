@@ -26,21 +26,32 @@ fn lex(s: &str) -> Result<Vec<Tok>, String> {
                     i += 1;
                 }
                 // Exponent: 1e5, 2.5E-3
-                if i < cs.len() && (cs[i] == 'e' || cs[i] == 'E') && i + 1 < cs.len() && (cs[i + 1].is_ascii_digit() || ((cs[i + 1] == '-' || cs[i + 1] == '+') && i + 2 < cs.len() && cs[i + 2].is_ascii_digit())) {
+                if i < cs.len()
+                    && (cs[i] == 'e' || cs[i] == 'E')
+                    && i + 1 < cs.len()
+                    && (cs[i + 1].is_ascii_digit()
+                        || ((cs[i + 1] == '-' || cs[i + 1] == '+')
+                            && i + 2 < cs.len()
+                            && cs[i + 2].is_ascii_digit()))
+                {
                     i += 2;
                     while i < cs.len() && cs[i].is_ascii_digit() {
                         i += 1;
                     }
                 }
                 let t: String = cs[st..i].iter().filter(|c| **c != '_').collect();
-                out.push(Tok::Num(t.parse().map_err(|_| format!("“{t}” isn't a number"))?));
+                out.push(Tok::Num(
+                    t.parse().map_err(|_| format!("“{t}” isn't a number"))?,
+                ));
             }
             'a'..='z' | 'A'..='Z' | 'π' => {
                 let st = i;
                 while i < cs.len() && (cs[i].is_alphanumeric() || cs[i] == 'π') {
                     i += 1;
                 }
-                out.push(Tok::Ident(cs[st..i].iter().collect::<String>().to_lowercase()));
+                out.push(Tok::Ident(
+                    cs[st..i].iter().collect::<String>().to_lowercase(),
+                ));
             }
             '√' => {
                 out.push(Tok::Ident("sqrt".into()));
@@ -236,7 +247,12 @@ pub fn eval(s: &str, ans: f64, degrees: bool) -> Result<f64, String> {
     if t.is_empty() {
         return Err(String::new());
     }
-    let mut p = P { t: &t, i: 0, ans, degrees };
+    let mut p = P {
+        t: &t,
+        i: 0,
+        ans,
+        degrees,
+    };
     let v = p.expr()?;
     if p.i < t.len() {
         return Err(match &t[p.i] {
@@ -267,9 +283,19 @@ pub fn format(v: f64) -> String {
     }
     let digits = 12i32 - (a.log10().floor() as i32 + 1);
     let s = format!("{:.*}", digits.clamp(0, 12) as usize, v);
-    let s = if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s };
-    let (neg, s) = s.strip_prefix('-').map(|r| (true, r)).unwrap_or((false, &s));
-    let (int, frac) = s.split_once('.').map(|(i, f)| (i, Some(f))).unwrap_or((s, None));
+    let s = if s.contains('.') {
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        s
+    };
+    let (neg, s) = s
+        .strip_prefix('-')
+        .map(|r| (true, r))
+        .unwrap_or((false, &s));
+    let (int, frac) = s
+        .split_once('.')
+        .map(|(i, f)| (i, Some(f)))
+        .unwrap_or((s, None));
     let mut grouped = String::new();
     for (i, c) in int.chars().enumerate() {
         if i > 0 && (int.len() - i).is_multiple_of(3) {
@@ -277,7 +303,12 @@ pub fn format(v: f64) -> String {
         }
         grouped.push(c);
     }
-    format!("{}{}{}", if neg { "−" } else { "" }, grouped, frac.map(|f| format!(".{f}")).unwrap_or_default())
+    format!(
+        "{}{}{}",
+        if neg { "−" } else { "" },
+        grouped,
+        frac.map(|f| format!(".{f}")).unwrap_or_default()
+    )
 }
 
 #[cfg(test)]

@@ -22,7 +22,11 @@ impl Image {
                 px[2] = ((px[2] as u16 * a + 127) / 255) as u8;
             }
         }
-        Self { width, height, data }
+        Self {
+            width,
+            height,
+            data,
+        }
     }
 
     /// The largest rectangle with this image's aspect ratio that fits in `r`,

@@ -1,5 +1,5 @@
 NAME="Ferrite"
-VERSION="0.1.0 (Fedora @FEDORA_VERSION@ base)"
+VERSION="0.2.0 (Fedora @FEDORA_VERSION@ base)"
 ID=ferrite
 ID_LIKE=fedora
 VERSION_ID=@FEDORA_VERSION@

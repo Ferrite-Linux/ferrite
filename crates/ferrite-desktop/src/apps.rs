@@ -49,7 +49,9 @@ fn parse(id: &str, path: &Path) -> Option<DesktopApp> {
             f.entry(k.trim()).or_insert(v.trim());
         }
     }
-    if f.get("Type").copied() != Some("Application") || f.get("NoDisplay") == Some(&"true") && !f.contains_key("MimeType") {
+    if f.get("Type").copied() != Some("Application")
+        || f.get("NoDisplay") == Some(&"true") && !f.contains_key("MimeType")
+    {
         return None;
     }
     if f.get("Hidden") == Some(&"true") {
@@ -62,7 +64,12 @@ fn parse(id: &str, path: &Path) -> Option<DesktopApp> {
         exec: f.get("Exec")?.to_string(),
         mime_types: f
             .get("MimeType")
-            .map(|m| m.split(';').filter(|s| !s.is_empty()).map(str::to_string).collect())
+            .map(|m| {
+                m.split(';')
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
             .unwrap_or_default(),
         terminal: f.get("Terminal") == Some(&"true"),
     })
@@ -109,7 +116,11 @@ fn defaults() -> HashMap<String, Vec<String>> {
         for line in text.lines() {
             let line = line.trim();
             if line.starts_with('[') {
-                section = if line == "[Default Applications]" { "d" } else { "" };
+                section = if line == "[Default Applications]" {
+                    "d"
+                } else {
+                    ""
+                };
                 continue;
             }
             if section != "d" {
@@ -117,7 +128,10 @@ fn defaults() -> HashMap<String, Vec<String>> {
             }
             if let Some((k, v)) = line.split_once('=') {
                 out.entry(k.trim().to_string()).or_insert_with(|| {
-                    v.split(';').filter(|s| !s.is_empty()).map(str::to_string).collect()
+                    v.split(';')
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                        .collect()
                 });
             }
         }
@@ -136,8 +150,17 @@ pub fn apps_for(mime: &str) -> Vec<DesktopApp> {
         .cloned()
         .collect();
     // Text editors open any text.
-    if v.is_empty() && (top == "text" || mime.contains("json") || mime.contains("xml") || mime.contains("x-shellscript")) {
-        v = all.iter().filter(|a| a.mime_types.iter().any(|m| m == "text/plain")).cloned().collect();
+    if v.is_empty()
+        && (top == "text"
+            || mime.contains("json")
+            || mime.contains("xml")
+            || mime.contains("x-shellscript"))
+    {
+        v = all
+            .iter()
+            .filter(|a| a.mime_types.iter().any(|m| m == "text/plain"))
+            .cloned()
+            .collect();
     }
     if let Some(d) = default_app(mime) {
         v.retain(|a| a.id != d.id);
@@ -160,12 +183,14 @@ pub fn default_app(mime: &str) -> Option<DesktopApp> {
             }
         }
     }
-    all.into_iter().find(|a| a.mime_types.iter().any(|m| m == mime))
+    all.into_iter()
+        .find(|a| a.mime_types.iter().any(|m| m == mime))
 }
 
 /// Make `app_id` the default for `mime` (in ~/.config/mimeapps.list).
 pub fn set_default(mime: &str, app_id: &str) -> std::io::Result<()> {
-    let path = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config/mimeapps.list");
+    let path =
+        PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config/mimeapps.list");
     let text = std::fs::read_to_string(&path).unwrap_or_default();
     let mut out = String::new();
     let mut in_def = false;
@@ -287,7 +312,12 @@ pub fn open_path(path: &Path) -> Result<(), String> {
     let mime = crate::mime_type(path);
     let app = default_app(&mime).or_else(|| apps_for(&mime).into_iter().next());
     match app {
-        Some(a) => launch(&a, &[path.to_path_buf()]).map_err(|e| format!("Couldn't start {}: {e}", a.name)),
-        None => Err(format!("No app can open {} files yet. Osmium can find one.", crate::kind_name(path, false))),
+        Some(a) => {
+            launch(&a, &[path.to_path_buf()]).map_err(|e| format!("Couldn't start {}: {e}", a.name))
+        }
+        None => Err(format!(
+            "No app can open {} files yet. Osmium can find one.",
+            crate::kind_name(path, false)
+        )),
     }
 }

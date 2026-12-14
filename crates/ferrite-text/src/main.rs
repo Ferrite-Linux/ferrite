@@ -31,14 +31,20 @@ struct Doc {
 impl Doc {
     fn title(&self) -> String {
         match &self.path {
-            Some(p) => p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+            Some(p) => p
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default(),
             None if self.n <= 1 => "Untitled".into(),
             None => format!("Untitled {}", self.n),
         }
     }
 
     fn is_blank(&self) -> bool {
-        self.path.is_none() && !self.edit.modified && self.edit.lines.len() == 1 && self.edit.lines[0].is_empty()
+        self.path.is_none()
+            && !self.edit.modified
+            && self.edit.lines.len() == 1
+            && self.edit.lines[0].is_empty()
     }
 
     fn contents(&self) -> String {
@@ -55,9 +61,19 @@ impl Doc {
 
 enum Pending {
     /// Ask to save `doc` before closing it; then close the window if `quit`.
-    CloseDoc { doc: usize, quit: bool },
-    Picker { picker: FilePicker, save_doc: Option<usize>, then_close: Option<bool> },
-    GoToLine { value: String, first: bool },
+    CloseDoc {
+        doc: usize,
+        quit: bool,
+    },
+    Picker {
+        picker: FilePicker,
+        save_doc: Option<usize>,
+        then_close: Option<bool>,
+    },
+    GoToLine {
+        value: String,
+        first: bool,
+    },
 }
 
 struct Editor {
@@ -77,11 +93,17 @@ struct Editor {
 }
 
 fn load(path: &Path) -> Result<Doc, String> {
-    let meta = std::fs::metadata(path).map_err(|e| format!("Couldn't open {}: {e}", path.display()))?;
+    let meta =
+        std::fs::metadata(path).map_err(|e| format!("Couldn't open {}: {e}", path.display()))?;
     if meta.len() > MAX_FILE {
-        return Err(format!("{} is too big to edit here ({} MB)", path.display(), meta.len() / 1_000_000));
+        return Err(format!(
+            "{} is too big to edit here ({} MB)",
+            path.display(),
+            meta.len() / 1_000_000
+        ));
     }
-    let bytes = std::fs::read(path).map_err(|e| format!("Couldn't open {}: {e}", path.display()))?;
+    let bytes =
+        std::fs::read(path).map_err(|e| format!("Couldn't open {}: {e}", path.display()))?;
     if bytes.iter().take(8000).any(|&b| b == 0) {
         return Err(format!("{} isn't a text file", path.display()));
     }
@@ -91,7 +113,13 @@ fn load(path: &Path) -> Result<Doc, String> {
     let body = text.strip_suffix('\n').unwrap_or(&text);
     let mut edit = TextEdit::new(body);
     edit.lang = Lang::from_path(path);
-    Ok(Doc { path: Some(path.to_path_buf()), edit, n: 0, trailing_newline, crlf })
+    Ok(Doc {
+        path: Some(path.to_path_buf()),
+        edit,
+        n: 0,
+        trailing_newline,
+        crlf,
+    })
 }
 
 impl Editor {
@@ -123,7 +151,9 @@ impl Editor {
     /// Print what's in the tab now (saved or not), as plain text.
     fn print(&mut self) {
         let d = &self.docs[self.cur];
-        let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        let dir = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
         let file = dir.join(format!("ferrite-print-{}.txt", std::process::id()));
         match std::fs::write(&file, d.edit.text()) {
             Ok(()) => {
@@ -140,12 +170,22 @@ impl Editor {
 
     fn new_doc(&mut self) {
         self.untitled += 1;
-        self.docs.push(Doc { path: None, edit: TextEdit::new(""), n: self.untitled, trailing_newline: true, crlf: false });
+        self.docs.push(Doc {
+            path: None,
+            edit: TextEdit::new(""),
+            n: self.untitled,
+            trailing_newline: true,
+            crlf: false,
+        });
         self.cur = self.docs.len() - 1;
     }
 
     fn open(&mut self, path: &Path) {
-        if let Some(i) = self.docs.iter().position(|d| d.path.as_deref() == Some(path)) {
+        if let Some(i) = self
+            .docs
+            .iter()
+            .position(|d| d.path.as_deref() == Some(path))
+        {
             self.cur = i;
             return;
         }
@@ -153,7 +193,13 @@ impl Editor {
             // A new file: start empty, save creates it.
             let mut edit = TextEdit::new("");
             edit.lang = Lang::from_path(path);
-            self.docs.push(Doc { path: Some(path.to_path_buf()), edit, n: 0, trailing_newline: true, crlf: false });
+            self.docs.push(Doc {
+                path: Some(path.to_path_buf()),
+                edit,
+                n: 0,
+                trailing_newline: true,
+                crlf: false,
+            });
             self.cur = self.docs.len() - 1;
             return;
         }
@@ -180,7 +226,15 @@ impl Editor {
         match std::fs::write(&path, self.docs[i].contents()) {
             Ok(()) => {
                 self.docs[i].edit.mark_saved();
-                self.say(format!("Saved {}", path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()), false);
+                self.say(
+                    format!(
+                        "Saved {}",
+                        path.file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_default()
+                    ),
+                    false,
+                );
                 true
             }
             Err(e) => {
@@ -192,9 +246,22 @@ impl Editor {
 
     fn save_as(&mut self, i: usize, then_close: Option<bool>) {
         let d = &self.docs[i];
-        let dir = d.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf)).or_else(|| Some(ferrite_ui::picker::user_dir("DOCUMENTS")));
-        let name = d.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled.txt".into());
-        self.pending = Some(Pending::Picker { picker: FilePicker::save("Save as", &name, dir), save_doc: Some(i), then_close });
+        let dir = d
+            .path
+            .as_ref()
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+            .or_else(|| Some(ferrite_ui::picker::user_dir("DOCUMENTS")));
+        let name = d
+            .path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "Untitled.txt".into());
+        self.pending = Some(Pending::Picker {
+            picker: FilePicker::save("Save as", &name, dir),
+            save_doc: Some(i),
+            then_close,
+        });
     }
 
     fn close(&mut self, i: usize, quit: bool) {
@@ -236,7 +303,11 @@ impl Editor {
 impl App for Editor {
     fn title(&self) -> Option<String> {
         let d = &self.docs[self.cur];
-        Some(format!("{}{} — Text Editor", if d.edit.modified { "• " } else { "" }, d.title()))
+        Some(format!(
+            "{}{} — Text Editor",
+            if d.edit.modified { "• " } else { "" },
+            d.title()
+        ))
     }
 
     fn close_requested(&mut self) -> bool {
@@ -261,7 +332,11 @@ impl App for Editor {
             }
             return true;
         }
-        if self.message.as_ref().is_some_and(|m| m.2.elapsed().as_secs() >= 3) {
+        if self
+            .message
+            .as_ref()
+            .is_some_and(|m| m.2.elapsed().as_secs() >= 3)
+        {
             self.message = None;
             return true;
         }
@@ -284,8 +359,15 @@ impl App for Editor {
                 self.print();
             }
             if c('o') {
-                let dir = self.docs[self.cur].path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf));
-                self.pending = Some(Pending::Picker { picker: FilePicker::open("Open", &[], dir), save_doc: None, then_close: None });
+                let dir = self.docs[self.cur]
+                    .path
+                    .as_ref()
+                    .and_then(|p| p.parent().map(Path::to_path_buf));
+                self.pending = Some(Pending::Picker {
+                    picker: FilePicker::open("Open", &[], dir),
+                    save_doc: None,
+                    then_close: None,
+                });
             }
             if c('s') {
                 let i = self.cur;
@@ -310,7 +392,10 @@ impl App for Editor {
                 }
             }
             if c('g') {
-                self.pending = Some(Pending::GoToLine { value: String::new(), first: true });
+                self.pending = Some(Pending::GoToLine {
+                    value: String::new(),
+                    first: true,
+                });
             }
             if c('=') || c('+') {
                 self.style.font_size = (self.style.font_size + 1.0).min(32.0);
@@ -326,7 +411,9 @@ impl App for Editor {
                 self.docs[self.cur].edit.search.clear();
             }
             // Ctrl+Tab / Ctrl+PageDown cycle tabs.
-            if ui.input.mods.ctrl && (ui.input.keys.contains(&Key::Tab) || ui.input.keys.contains(&Key::PageDown)) {
+            if ui.input.mods.ctrl
+                && (ui.input.keys.contains(&Key::Tab) || ui.input.keys.contains(&Key::PageDown))
+            {
                 self.cur = (self.cur + 1) % self.docs.len();
             }
             if ui.input.mods.ctrl && ui.input.keys.contains(&Key::PageUp) {
@@ -345,21 +432,43 @@ impl App for Editor {
         }
         x += b + 2.0;
         let ow = ui.glyph_button_width("Open");
-        if ui.glyph_button("open", Glyph::FolderOpen, "Open", Rect::new(x, by, ow, b), true) {
-            let dir = self.docs[self.cur].path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf));
-            self.pending = Some(Pending::Picker { picker: FilePicker::open("Open", &[], dir), save_doc: None, then_close: None });
+        if ui.glyph_button(
+            "open",
+            Glyph::FolderOpen,
+            "Open",
+            Rect::new(x, by, ow, b),
+            true,
+        ) {
+            let dir = self.docs[self.cur]
+                .path
+                .as_ref()
+                .and_then(|p| p.parent().map(Path::to_path_buf));
+            self.pending = Some(Pending::Picker {
+                picker: FilePicker::open("Open", &[], dir),
+                save_doc: None,
+                then_close: None,
+            });
         }
         x += ow + 2.0;
         let sw = ui.glyph_button_width("Save");
         let can_save = self.docs[self.cur].edit.modified || self.docs[self.cur].path.is_none();
-        if ui.glyph_button("save", Glyph::Save, "Save", Rect::new(x, by, sw, b), can_save) {
+        if ui.glyph_button(
+            "save",
+            Glyph::Save,
+            "Save",
+            Rect::new(x, by, sw, b),
+            can_save,
+        ) {
             let i = self.cur;
             if !self.save(i) && self.docs[i].path.is_none() {
                 self.save_as(i, None);
             }
         }
         x += sw + space::M;
-        let (cu, cr) = (self.docs[self.cur].edit.can_undo(), self.docs[self.cur].edit.can_redo());
+        let (cu, cr) = (
+            self.docs[self.cur].edit.can_undo(),
+            self.docs[self.cur].edit.can_redo(),
+        );
         if ui.icon_button("undo", Glyph::Undo, Rect::new(x, by, b, b), false, cu) {
             self.doc().edit.undo();
         }
@@ -372,7 +481,13 @@ impl App for Editor {
             ui.open_menu("main", Some((rx - 190.0, TOOLBAR - 4.0)));
         }
         rx -= b + 2.0;
-        if ui.icon_button("find", Glyph::Search, Rect::new(rx, by, b, b), self.find_open, true) {
+        if ui.icon_button(
+            "find",
+            Glyph::Search,
+            Rect::new(rx, by, b, b),
+            self.find_open,
+            true,
+        ) {
             self.find_open = !self.find_open;
             self.focus_find = self.find_open;
             if !self.find_open {
@@ -385,16 +500,36 @@ impl App for Editor {
             .path
             .as_ref()
             .and_then(|p| p.parent())
-            .map(|p| p.to_string_lossy().replacen(&ferrite_ui::picker::home().to_string_lossy().to_string(), "~", 1))
+            .map(|p| {
+                p.to_string_lossy().replacen(
+                    &ferrite_ui::picker::home().to_string_lossy().to_string(),
+                    "~",
+                    1,
+                )
+            })
             .unwrap_or_default();
         let mid = Rect::new(w * 0.3, 0.0, w * 0.4, TOOLBAR);
         if sub.is_empty() {
             ui.text_center(&title, mid, text::BODY, FontWeight::Semibold, t.text);
         } else {
             let (tw, _) = ui.measure(&title, text::BODY, FontWeight::Semibold);
-            ui.draw_text(&title, mid.x + (mid.w - tw) / 2.0, 6.0, text::BODY, FontWeight::Semibold, t.text);
+            ui.draw_text(
+                &title,
+                mid.x + (mid.w - tw) / 2.0,
+                6.0,
+                text::BODY,
+                FontWeight::Semibold,
+                t.text,
+            );
             let (sw, _) = ui.measure(&sub, text::CAPTION, FontWeight::Regular);
-            ui.draw_text(&sub, mid.x + (mid.w - sw.min(mid.w)) / 2.0, 25.0, text::CAPTION, FontWeight::Regular, t.text_faint);
+            ui.draw_text(
+                &sub,
+                mid.x + (mid.w - sw.min(mid.w)) / 2.0,
+                25.0,
+                text::CAPTION,
+                FontWeight::Regular,
+                t.text_faint,
+            );
         }
 
         // ---- tabs (only with more than one document) ----
@@ -426,18 +561,37 @@ impl App for Editor {
                 self.focus_find = false;
             }
             let before = self.find.clone();
-            ui.text_field_at("find", Rect::new(space::M, fy, fw, size::CONTROL_S), &mut self.find, "Find", false);
+            ui.text_field_at(
+                "find",
+                Rect::new(space::M, fy, fw, size::CONTROL_S),
+                &mut self.find,
+                "Find",
+                false,
+            );
             let changed = before != self.find;
             let focused_find = ui.mem.focus == Some(ferrite_ui::ui::id("find"));
             let find = self.find.clone();
             self.doc().edit.search = find.clone();
             let count = count_matches(&self.docs[self.cur].edit.lines, &find);
             let mut bx = space::M + fw + space::S;
-            if ui.icon_button("prev", Glyph::ChevronUp, Rect::new(bx, fy, size::CONTROL_S, size::CONTROL_S), false, count > 0) {
+            if ui.icon_button(
+                "prev",
+                Glyph::ChevronUp,
+                Rect::new(bx, fy, size::CONTROL_S, size::CONTROL_S),
+                false,
+                count > 0,
+            ) {
                 self.doc().edit.find(&find, true);
             }
             bx += size::CONTROL_S + 2.0;
-            if ui.icon_button("next", Glyph::ChevronDown, Rect::new(bx, fy, size::CONTROL_S, size::CONTROL_S), false, count > 0) || focused_find && ui.input.key(Key::Enter) && !ui.input.mods.shift {
+            if ui.icon_button(
+                "next",
+                Glyph::ChevronDown,
+                Rect::new(bx, fy, size::CONTROL_S, size::CONTROL_S),
+                false,
+                count > 0,
+            ) || focused_find && ui.input.key(Key::Enter) && !ui.input.mods.shift
+            {
                 self.doc().edit.find(&find, false);
             }
             if focused_find && ui.input.key(Key::Enter) && ui.input.mods.shift {
@@ -446,26 +600,82 @@ impl App for Editor {
             if changed && !find.is_empty() {
                 // Jump to the first match at or after the cursor as you type.
                 let c = self.docs[self.cur].edit.cursor;
-                let start = self.docs[self.cur].edit.selection().map(|(a, _)| a).unwrap_or(c);
+                let start = self.docs[self.cur]
+                    .edit
+                    .selection()
+                    .map(|(a, _)| a)
+                    .unwrap_or(c);
                 self.doc().edit.move_to(start, false);
                 self.doc().edit.find(&find, false);
             }
             bx += size::CONTROL_S + space::M;
-            let label = if find.is_empty() { String::new() } else if count == 0 { "No matches".into() } else if count == 1 { "1 match".into() } else { format!("{count} matches") };
-            ui.text_in(&label, Rect::new(bx, y, 120.0, FIND_H), text::SMALL, FontWeight::Regular, if count == 0 && !find.is_empty() { t.danger } else { t.text_dim }, false);
-            if ui.icon_button("replace-toggle", Glyph::Pencil, Rect::new(w - space::M - 2.0 * size::CONTROL_S - 4.0, fy, size::CONTROL_S, size::CONTROL_S), self.replace_open, true) {
+            let label = if find.is_empty() {
+                String::new()
+            } else if count == 0 {
+                "No matches".into()
+            } else if count == 1 {
+                "1 match".into()
+            } else {
+                format!("{count} matches")
+            };
+            ui.text_in(
+                &label,
+                Rect::new(bx, y, 120.0, FIND_H),
+                text::SMALL,
+                FontWeight::Regular,
+                if count == 0 && !find.is_empty() {
+                    t.danger
+                } else {
+                    t.text_dim
+                },
+                false,
+            );
+            if ui.icon_button(
+                "replace-toggle",
+                Glyph::Pencil,
+                Rect::new(
+                    w - space::M - 2.0 * size::CONTROL_S - 4.0,
+                    fy,
+                    size::CONTROL_S,
+                    size::CONTROL_S,
+                ),
+                self.replace_open,
+                true,
+            ) {
                 self.replace_open = !self.replace_open;
             }
-            if ui.icon_button("find-close", Glyph::Close, Rect::new(w - space::M - size::CONTROL_S, fy, size::CONTROL_S, size::CONTROL_S), false, true) {
+            if ui.icon_button(
+                "find-close",
+                Glyph::Close,
+                Rect::new(
+                    w - space::M - size::CONTROL_S,
+                    fy,
+                    size::CONTROL_S,
+                    size::CONTROL_S,
+                ),
+                false,
+                true,
+            ) {
                 self.find_open = false;
                 self.doc().edit.search.clear();
             }
             if self.replace_open {
                 let ry = fy + FIND_H;
-                ui.text_field_at("replace", Rect::new(space::M, ry, fw, size::CONTROL_S), &mut self.replace, "Replace with", false);
+                ui.text_field_at(
+                    "replace",
+                    Rect::new(space::M, ry, fw, size::CONTROL_S),
+                    &mut self.replace,
+                    "Replace with",
+                    false,
+                );
                 let mut bx = space::M + fw + space::S;
                 let one_w = ui.button_width("Replace");
-                if ui.button_at("Replace", Rect::new(bx, ry, one_w, size::CONTROL_S), ButtonKind::Secondary, count > 0) {
+                if ui.button_at(
+                    "Replace",
+                    Rect::new(bx, ry, one_w, size::CONTROL_S),
+                    ButtonKind::Secondary,
+                    count > 0,
+                ) {
                     let rep = self.replace.clone();
                     let ed = &mut self.doc().edit;
                     if ed.selected_text().as_deref() == Some(find.as_str()) {
@@ -475,7 +685,12 @@ impl App for Editor {
                 }
                 bx += one_w + space::S;
                 let all_w = ui.button_width("Replace all");
-                if ui.button_at("Replace all", Rect::new(bx, ry, all_w, size::CONTROL_S), ButtonKind::Secondary, count > 0) {
+                if ui.button_at(
+                    "Replace all",
+                    Rect::new(bx, ry, all_w, size::CONTROL_S),
+                    ButtonKind::Secondary,
+                    count > 0,
+                ) {
                     let rep = self.replace.clone();
                     let n = self.doc().edit.replace_all(&find, &rep);
                     self.say(format!("Replaced {n}"), false);
@@ -486,7 +701,10 @@ impl App for Editor {
 
         // ---- the text ----
         let er = Rect::new(0.0, y, w, h - y - STATUS_H);
-        let typing_elsewhere = ui.mem.focus.is_some_and(|f| f == ferrite_ui::ui::id("find") || f == ferrite_ui::ui::id("replace"));
+        let typing_elsewhere = ui
+            .mem
+            .focus
+            .is_some_and(|f| f == ferrite_ui::ui::id("find") || f == ferrite_ui::ui::id("replace"));
         if !typing_elsewhere && !modal {
             ui.mem.focus = Some(ferrite_ui::ui::id("editor"));
         }
@@ -501,25 +719,56 @@ impl App for Editor {
         if let Some(s) = d.edit.selected_text() {
             left.push_str(&format!(" · {} selected", s.chars().count()));
         }
-        let right = format!("{}{} · {}", d.edit.lang.name(), if d.crlf { " · CRLF" } else { "" }, if self.style.font_size == EditorStyle::default().font_size { "100%".to_string() } else { format!("{:.0}%", self.style.font_size / EditorStyle::default().font_size * 100.0) });
+        let right = format!(
+            "{}{} · {}",
+            d.edit.lang.name(),
+            if d.crlf { " · CRLF" } else { "" },
+            if self.style.font_size == EditorStyle::default().font_size {
+                "100%".to_string()
+            } else {
+                format!(
+                    "{:.0}%",
+                    self.style.font_size / EditorStyle::default().font_size * 100.0
+                )
+            }
+        );
         ui.status_bar(Rect::new(0.0, h - STATUS_H, w, STATUS_H), &left, &right);
 
         // ---- menu ----
         if ui.menu_open("main") {
             let items = vec![
                 MenuItem::new("New window").shortcut(""),
-                MenuItem::new("Save as…").glyph(Glyph::Save).shortcut("Shift+Ctrl+S"),
-                MenuItem::new("Print").glyph(Glyph::Printer).shortcut("Ctrl+P"),
-                MenuItem::new("Find and replace").glyph(Glyph::Search).shortcut("Ctrl+H").separator(),
+                MenuItem::new("Save as…")
+                    .glyph(Glyph::Save)
+                    .shortcut("Shift+Ctrl+S"),
+                MenuItem::new("Print")
+                    .glyph(Glyph::Printer)
+                    .shortcut("Ctrl+P"),
+                MenuItem::new("Find and replace")
+                    .glyph(Glyph::Search)
+                    .shortcut("Ctrl+H")
+                    .separator(),
                 MenuItem::new("Go to line…").shortcut("Ctrl+G"),
-                MenuItem::new(if self.style.line_numbers { "Hide line numbers" } else { "Show line numbers" }).separator(),
-                MenuItem::new("Bigger text").glyph(Glyph::ZoomIn).shortcut("Ctrl+="),
-                MenuItem::new("Smaller text").glyph(Glyph::ZoomOut).shortcut("Ctrl+-"),
+                MenuItem::new(if self.style.line_numbers {
+                    "Hide line numbers"
+                } else {
+                    "Show line numbers"
+                })
+                .separator(),
+                MenuItem::new("Bigger text")
+                    .glyph(Glyph::ZoomIn)
+                    .shortcut("Ctrl+="),
+                MenuItem::new("Smaller text")
+                    .glyph(Glyph::ZoomOut)
+                    .shortcut("Ctrl+-"),
                 MenuItem::new("Close tab").shortcut("Ctrl+W").separator(),
             ];
             match ui.menu("main", &items) {
                 Some(0) => {
-                    let _ = std::process::Command::new(std::env::current_exe().unwrap_or_else(|_| "ferrite-text".into())).spawn();
+                    let _ = std::process::Command::new(
+                        std::env::current_exe().unwrap_or_else(|_| "ferrite-text".into()),
+                    )
+                    .spawn();
                 }
                 Some(1) => self.save_as(self.cur, None),
                 Some(2) => self.print(),
@@ -528,7 +777,12 @@ impl App for Editor {
                     self.replace_open = true;
                     self.focus_find = true;
                 }
-                Some(4) => self.pending = Some(Pending::GoToLine { value: String::new(), first: true }),
+                Some(4) => {
+                    self.pending = Some(Pending::GoToLine {
+                        value: String::new(),
+                        first: true,
+                    })
+                }
                 Some(5) => self.style.line_numbers = !self.style.line_numbers,
                 Some(6) => self.style.font_size = (self.style.font_size + 1.0).min(32.0),
                 Some(7) => self.style.font_size = (self.style.font_size - 1.0).max(9.0),
@@ -549,7 +803,10 @@ fn count_matches(lines: &[String], needle: &str) -> usize {
         return 0;
     }
     let n = needle.to_lowercase();
-    lines.iter().map(|l| l.to_lowercase().matches(&n).count()).sum()
+    lines
+        .iter()
+        .map(|l| l.to_lowercase().matches(&n).count())
+        .sum()
 }
 
 impl Editor {
@@ -566,7 +823,11 @@ impl Editor {
                 match ui.alert(
                     &format!("Save changes to “{name}”?"),
                     "If you don't save, your changes are lost.",
-                    &[("Don't save", ButtonKind::Danger), ("Cancel", ButtonKind::Secondary), ("Save", ButtonKind::Primary)],
+                    &[
+                        ("Don't save", ButtonKind::Danger),
+                        ("Cancel", ButtonKind::Secondary),
+                        ("Save", ButtonKind::Primary),
+                    ],
                     1,
                 ) {
                     Some(0) => {
@@ -586,7 +847,11 @@ impl Editor {
                     None => {}
                 }
             }
-            Pending::Picker { picker, save_doc, then_close } => match ui.file_picker(picker) {
+            Pending::Picker {
+                picker,
+                save_doc,
+                then_close,
+            } => match ui.file_picker(picker) {
                 Picked::Cancel => keep = false,
                 Picked::Path(path) => {
                     keep = false;
@@ -608,15 +873,34 @@ impl Editor {
             Pending::GoToLine { value, first } => {
                 let total = self.docs[self.cur].edit.lines.len();
                 let res = ui.dialog(340.0, 170.0, |ui, r| {
-                    ui.draw_text("Go to line", r.x, r.y, text::TITLE3, FontWeight::Semibold, t.text);
+                    ui.draw_text(
+                        "Go to line",
+                        r.x,
+                        r.y,
+                        text::TITLE3,
+                        FontWeight::Semibold,
+                        t.text,
+                    );
                     if *first {
                         ui.mem.focus = Some(ferrite_ui::ui::id("goto"));
                         *first = false;
                     }
-                    ui.text_field_at("goto", Rect::new(r.x, r.y + 40.0, r.w, size::CONTROL), value, &format!("1 – {total}"), false);
+                    ui.text_field_at(
+                        "goto",
+                        Rect::new(r.x, r.y + 40.0, r.w, size::CONTROL),
+                        value,
+                        &format!("1 – {total}"),
+                        false,
+                    );
                     value.retain(|c| c.is_ascii_digit());
                     let ok = value.parse::<usize>().is_ok_and(|n| n >= 1);
-                    let mut c = ui.buttons_at(Rect::new(r.x, r.bottom() - size::CONTROL, r.w, size::CONTROL), &[("Cancel", ButtonKind::Secondary, true), ("Go", ButtonKind::Primary, ok)]);
+                    let mut c = ui.buttons_at(
+                        Rect::new(r.x, r.bottom() - size::CONTROL, r.w, size::CONTROL),
+                        &[
+                            ("Cancel", ButtonKind::Secondary, true),
+                            ("Go", ButtonKind::Primary, ok),
+                        ],
+                    );
                     if ui.input.key(Key::Escape) {
                         c = Some(0);
                     }
@@ -629,7 +913,13 @@ impl Editor {
                     Some(0) => keep = false,
                     Some(_) => {
                         let n = value.parse::<usize>().unwrap_or(1).clamp(1, total);
-                        self.doc().edit.move_to(Pos { line: n - 1, col: 0 }, false);
+                        self.doc().edit.move_to(
+                            Pos {
+                                line: n - 1,
+                                col: 0,
+                            },
+                            false,
+                        );
                         keep = false;
                     }
                     None => {}
@@ -673,10 +963,22 @@ fn main() {
         edit.lang = Lang::Rust;
         edit.move_to(Pos { line: 11, col: 14 }, false);
         edit.move_to(Pos { line: 11, col: 18 }, true);
-        app.docs[0] = Doc { path: Some(ferrite_ui::picker::home().join("Projects/editor/src/main.rs")), edit, n: 0, trailing_newline: true, crlf: false };
+        app.docs[0] = Doc {
+            path: Some(ferrite_ui::picker::home().join("Projects/editor/src/main.rs")),
+            edit,
+            n: 0,
+            trailing_newline: true,
+            crlf: false,
+        };
         app.docs[0].edit.modified = true;
         app.untitled = 1;
-        app.docs.push(Doc { path: Some(ferrite_ui::picker::home().join("Projects/editor/README.md")), edit: TextEdit::new("# Editor"), n: 0, trailing_newline: true, crlf: false });
+        app.docs.push(Doc {
+            path: Some(ferrite_ui::picker::home().join("Projects/editor/README.md")),
+            edit: TextEdit::new("# Editor"),
+            n: 0,
+            trailing_newline: true,
+            crlf: false,
+        });
         app.find_open = true;
         app.find = "docs".into();
         let _ = ferrite_ui::render_png(&mut app, 1000, 680, &dir.join("text-editor.png"));

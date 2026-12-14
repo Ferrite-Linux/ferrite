@@ -44,7 +44,9 @@ impl Lang {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
         match ext.as_str() {
             "rs" => Lang::Rust,
-            "c" | "h" | "cpp" | "cc" | "hpp" | "cxx" | "java" | "go" | "cs" | "swift" | "kt" => Lang::C,
+            "c" | "h" | "cpp" | "cc" | "hpp" | "cxx" | "java" | "go" | "cs" | "swift" | "kt" => {
+                Lang::C
+            }
             "py" | "pyw" => Lang::Python,
             "sh" | "bash" | "zsh" | "fish" => Lang::Shell,
             "js" | "mjs" | "cjs" | "ts" | "tsx" | "jsx" => Lang::JavaScript,
@@ -52,7 +54,13 @@ impl Lang {
             "toml" | "ini" | "conf" | "cfg" | "desktop" | "service" | "yaml" | "yml" => Lang::Toml,
             "md" | "markdown" => Lang::Markdown,
             "html" | "htm" | "xml" | "svg" => Lang::Html,
-            _ if name == "Containerfile" || name == "Dockerfile" || name == "justfile" || name.starts_with(".bash") => Lang::Shell,
+            _ if name == "Containerfile"
+                || name == "Dockerfile"
+                || name == "justfile"
+                || name.starts_with(".bash") =>
+            {
+                Lang::Shell
+            }
             _ => Lang::Plain,
         }
     }
@@ -83,19 +91,115 @@ impl Lang {
     fn keywords(self) -> &'static [&'static str] {
         match self {
             Lang::Rust => &[
-                "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true", "type", "unsafe", "use", "where", "while",
+                "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else",
+                "enum", "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match",
+                "mod", "move", "mut", "pub", "ref", "return", "self", "Self", "static", "struct",
+                "super", "trait", "true", "type", "unsafe", "use", "where", "while",
             ],
             Lang::C => &[
-                "auto", "break", "case", "char", "class", "const", "continue", "default", "do", "double", "else", "enum", "extern", "float", "for", "func", "goto", "if", "import", "int", "long", "namespace", "new", "nullptr", "package", "private", "public", "return", "short", "signed", "sizeof", "static", "struct", "switch", "template", "this", "typedef", "union", "unsigned", "using", "void", "volatile", "while", "true", "false", "#include", "#define",
+                "auto",
+                "break",
+                "case",
+                "char",
+                "class",
+                "const",
+                "continue",
+                "default",
+                "do",
+                "double",
+                "else",
+                "enum",
+                "extern",
+                "float",
+                "for",
+                "func",
+                "goto",
+                "if",
+                "import",
+                "int",
+                "long",
+                "namespace",
+                "new",
+                "nullptr",
+                "package",
+                "private",
+                "public",
+                "return",
+                "short",
+                "signed",
+                "sizeof",
+                "static",
+                "struct",
+                "switch",
+                "template",
+                "this",
+                "typedef",
+                "union",
+                "unsigned",
+                "using",
+                "void",
+                "volatile",
+                "while",
+                "true",
+                "false",
+                "#include",
+                "#define",
             ],
             Lang::Python => &[
-                "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif", "else", "except", "False", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "None", "nonlocal", "not", "or", "pass", "raise", "return", "True", "try", "while", "with", "yield", "self",
+                "and", "as", "assert", "async", "await", "break", "class", "continue", "def",
+                "del", "elif", "else", "except", "False", "finally", "for", "from", "global", "if",
+                "import", "in", "is", "lambda", "None", "nonlocal", "not", "or", "pass", "raise",
+                "return", "True", "try", "while", "with", "yield", "self",
             ],
             Lang::Shell => &[
-                "if", "then", "else", "elif", "fi", "for", "in", "do", "done", "while", "until", "case", "esac", "function", "return", "export", "local", "readonly", "set", "unset", "echo", "exit", "source", "RUN", "FROM", "COPY", "ARG", "ENV", "WORKDIR",
+                "if", "then", "else", "elif", "fi", "for", "in", "do", "done", "while", "until",
+                "case", "esac", "function", "return", "export", "local", "readonly", "set",
+                "unset", "echo", "exit", "source", "RUN", "FROM", "COPY", "ARG", "ENV", "WORKDIR",
             ],
             Lang::JavaScript => &[
-                "async", "await", "break", "case", "catch", "class", "const", "continue", "default", "delete", "do", "else", "export", "extends", "false", "finally", "for", "from", "function", "if", "import", "in", "instanceof", "interface", "let", "new", "null", "of", "return", "static", "super", "switch", "this", "throw", "true", "try", "type", "typeof", "undefined", "var", "void", "while", "yield",
+                "async",
+                "await",
+                "break",
+                "case",
+                "catch",
+                "class",
+                "const",
+                "continue",
+                "default",
+                "delete",
+                "do",
+                "else",
+                "export",
+                "extends",
+                "false",
+                "finally",
+                "for",
+                "from",
+                "function",
+                "if",
+                "import",
+                "in",
+                "instanceof",
+                "interface",
+                "let",
+                "new",
+                "null",
+                "of",
+                "return",
+                "static",
+                "super",
+                "switch",
+                "this",
+                "throw",
+                "true",
+                "try",
+                "type",
+                "typeof",
+                "undefined",
+                "var",
+                "void",
+                "while",
+                "yield",
             ],
             Lang::Json => &["true", "false", "null"],
             Lang::Toml => &["true", "false"],
@@ -149,7 +253,10 @@ const TAB: usize = 4;
 
 impl TextEdit {
     pub fn new(text: &str) -> Self {
-        let mut lines: Vec<String> = text.split('\n').map(|l| l.trim_end_matches('\r').to_string()).collect();
+        let mut lines: Vec<String> = text
+            .split('\n')
+            .map(|l| l.trim_end_matches('\r').to_string())
+            .collect();
         if lines.is_empty() {
             lines.push(String::new());
         }
@@ -184,12 +291,18 @@ impl TextEdit {
 
     fn byte(&self, p: Pos) -> usize {
         let l = &self.lines[p.line];
-        l.char_indices().nth(p.col).map(|(b, _)| b).unwrap_or(l.len())
+        l.char_indices()
+            .nth(p.col)
+            .map(|(b, _)| b)
+            .unwrap_or(l.len())
     }
 
     fn clamp(&self, p: Pos) -> Pos {
         let line = p.line.min(self.lines.len() - 1);
-        Pos { line, col: p.col.min(self.len(line)) }
+        Pos {
+            line,
+            col: p.col.min(self.len(line)),
+        }
     }
 
     /// The selection as (start, end), if it is not empty.
@@ -198,7 +311,11 @@ impl TextEdit {
         if a == self.cursor {
             return None;
         }
-        Some(if a < self.cursor { (a, self.cursor) } else { (self.cursor, a) })
+        Some(if a < self.cursor {
+            (a, self.cursor)
+        } else {
+            (self.cursor, a)
+        })
     }
 
     pub fn selected_text(&self) -> Option<String> {
@@ -224,7 +341,10 @@ impl TextEdit {
         if typing && self.typing {
             return;
         }
-        self.undo.push(Snapshot { lines: self.lines.clone(), cursor: self.cursor });
+        self.undo.push(Snapshot {
+            lines: self.lines.clone(),
+            cursor: self.cursor,
+        });
         if self.undo.len() > 300 {
             self.undo.remove(0);
         }
@@ -234,7 +354,10 @@ impl TextEdit {
 
     pub fn undo(&mut self) {
         if let Some(s) = self.undo.pop() {
-            self.redo.push(Snapshot { lines: std::mem::replace(&mut self.lines, s.lines), cursor: self.cursor });
+            self.redo.push(Snapshot {
+                lines: std::mem::replace(&mut self.lines, s.lines),
+                cursor: self.cursor,
+            });
             self.cursor = self.clamp(s.cursor);
             self.anchor = None;
             self.modified = true;
@@ -245,7 +368,10 @@ impl TextEdit {
 
     pub fn redo(&mut self) {
         if let Some(s) = self.redo.pop() {
-            self.undo.push(Snapshot { lines: std::mem::replace(&mut self.lines, s.lines), cursor: self.cursor });
+            self.undo.push(Snapshot {
+                lines: std::mem::replace(&mut self.lines, s.lines),
+                cursor: self.cursor,
+            });
             self.cursor = self.clamp(s.cursor);
             self.anchor = None;
             self.modified = true;
@@ -290,7 +416,8 @@ impl TextEdit {
         let mut col = self.cursor.col + first.chars().count();
         for p in parts {
             line += 1;
-            self.lines.insert(line, p.trim_end_matches('\r').to_string());
+            self.lines
+                .insert(line, p.trim_end_matches('\r').to_string());
             col = self.lines[line].chars().count();
         }
         self.lines[line].push_str(&tail);
@@ -301,9 +428,19 @@ impl TextEdit {
     }
 
     fn newline(&mut self) {
-        let indent: String = self.lines[self.cursor.line].chars().take_while(|c| *c == ' ' || *c == '\t').collect();
-        let before: String = self.lines[self.cursor.line].chars().take(self.cursor.col).collect();
-        let extra = if matches!(before.trim_end().chars().last(), Some('{' | '(' | '[' | ':')) && self.lang != Lang::Plain {
+        let indent: String = self.lines[self.cursor.line]
+            .chars()
+            .take_while(|c| *c == ' ' || *c == '\t')
+            .collect();
+        let before: String = self.lines[self.cursor.line]
+            .chars()
+            .take(self.cursor.col)
+            .collect();
+        let extra = if matches!(
+            before.trim_end().chars().last(),
+            Some('{' | '(' | '[' | ':')
+        ) && self.lang != Lang::Plain
+        {
             " ".repeat(TAB)
         } else {
             String::new()
@@ -323,8 +460,15 @@ impl TextEdit {
             // Inside leading spaces, remove back to the previous tab stop.
             let line = &self.lines[c.line];
             let lead = line.chars().take(c.col).all(|ch| ch == ' ');
-            let n = if lead && c.col >= TAB { (c.col - 1) % TAB + 1 } else { 1 };
-            let from = Pos { line: c.line, col: c.col - n };
+            let n = if lead && c.col >= TAB {
+                (c.col - 1) % TAB + 1
+            } else {
+                1
+            };
+            let from = Pos {
+                line: c.line,
+                col: c.col - n,
+            };
             let (a, b) = (self.byte(from), self.byte(c));
             self.lines[c.line].replace_range(a..b, "");
             self.cursor = from;
@@ -332,7 +476,10 @@ impl TextEdit {
             let l = self.lines.remove(c.line);
             let col = self.len(c.line - 1);
             self.lines[c.line - 1].push_str(&l);
-            self.cursor = Pos { line: c.line - 1, col };
+            self.cursor = Pos {
+                line: c.line - 1,
+                col,
+            };
         }
         self.modified = true;
         self.reveal = true;
@@ -346,7 +493,13 @@ impl TextEdit {
         }
         let c = self.cursor;
         if c.col < self.len(c.line) {
-            let (a, b) = (self.byte(c), self.byte(Pos { line: c.line, col: c.col + 1 }));
+            let (a, b) = (
+                self.byte(c),
+                self.byte(Pos {
+                    line: c.line,
+                    col: c.col + 1,
+                }),
+            );
             self.lines[c.line].replace_range(a..b, "");
         } else if c.line + 1 < self.lines.len() {
             let l = self.lines.remove(c.line + 1);
@@ -367,7 +520,14 @@ impl TextEdit {
                 line.insert_str(0, &" ".repeat(TAB));
             }
         }
-        let shift = |p: Pos, s: &Self| Pos { line: p.line, col: if out { p.col.min(s.len(p.line)) } else { p.col + TAB } };
+        let shift = |p: Pos, s: &Self| Pos {
+            line: p.line,
+            col: if out {
+                p.col.min(s.len(p.line))
+            } else {
+                p.col + TAB
+            },
+        };
         self.cursor = self.clamp(shift(self.cursor, self));
         self.anchor = self.anchor.map(|p| self.clamp(shift(p, self)));
         self.modified = true;
@@ -376,7 +536,10 @@ impl TextEdit {
     pub fn select_all(&mut self) {
         self.anchor = Some(Pos::default());
         let last = self.lines.len() - 1;
-        self.cursor = Pos { line: last, col: self.len(last) };
+        self.cursor = Pos {
+            line: last,
+            col: self.len(last),
+        };
     }
 
     /// Move to `p`, extending the selection if `extend`.
@@ -407,7 +570,14 @@ impl TextEdit {
 
     fn word_left(&self, p: Pos) -> Pos {
         if p.col == 0 {
-            return if p.line > 0 { Pos { line: p.line - 1, col: self.len(p.line - 1) } } else { p };
+            return if p.line > 0 {
+                Pos {
+                    line: p.line - 1,
+                    col: self.len(p.line - 1),
+                }
+            } else {
+                p
+            };
         }
         let chars: Vec<char> = self.lines[p.line].chars().collect();
         let mut c = p.col;
@@ -415,26 +585,45 @@ impl TextEdit {
             c -= 1;
         }
         let word = c > 0 && (chars[c - 1].is_alphanumeric() || chars[c - 1] == '_');
-        while c > 0 && !chars[c - 1].is_whitespace() && (chars[c - 1].is_alphanumeric() || chars[c - 1] == '_') == word {
+        while c > 0
+            && !chars[c - 1].is_whitespace()
+            && (chars[c - 1].is_alphanumeric() || chars[c - 1] == '_') == word
+        {
             c -= 1;
         }
-        Pos { line: p.line, col: c }
+        Pos {
+            line: p.line,
+            col: c,
+        }
     }
 
     fn word_right(&self, p: Pos) -> Pos {
         let chars: Vec<char> = self.lines[p.line].chars().collect();
         if p.col >= chars.len() {
-            return if p.line + 1 < self.lines.len() { Pos { line: p.line + 1, col: 0 } } else { p };
+            return if p.line + 1 < self.lines.len() {
+                Pos {
+                    line: p.line + 1,
+                    col: 0,
+                }
+            } else {
+                p
+            };
         }
         let mut c = p.col;
         let word = chars[c].is_alphanumeric() || chars[c] == '_';
-        while c < chars.len() && !chars[c].is_whitespace() && (chars[c].is_alphanumeric() || chars[c] == '_') == word {
+        while c < chars.len()
+            && !chars[c].is_whitespace()
+            && (chars[c].is_alphanumeric() || chars[c] == '_') == word
+        {
             c += 1;
         }
         while c < chars.len() && chars[c].is_whitespace() {
             c += 1;
         }
-        Pos { line: p.line, col: c }
+        Pos {
+            line: p.line,
+            col: c,
+        }
     }
 
     /// Find `needle` after (or with `back`, before) the cursor and select
@@ -446,11 +635,22 @@ impl TextEdit {
         let n = needle.to_lowercase();
         let nlen = n.chars().count();
         let total = self.lines.len();
-        let start = if back { self.selection().map(|s| s.0).unwrap_or(self.cursor) } else { self.cursor };
+        let start = if back {
+            self.selection().map(|s| s.0).unwrap_or(self.cursor)
+        } else {
+            self.cursor
+        };
         for step in 0..=total {
-            let li = if back { (start.line + total * 2 - step) % total } else { (start.line + step) % total };
+            let li = if back {
+                (start.line + total * 2 - step) % total
+            } else {
+                (start.line + step) % total
+            };
             let hay = self.lines[li].to_lowercase();
-            let cols: Vec<usize> = hay.match_indices(&n).map(|(b, _)| hay[..b].chars().count()).collect();
+            let cols: Vec<usize> = hay
+                .match_indices(&n)
+                .map(|(b, _)| hay[..b].chars().count())
+                .collect();
             let hit = if back {
                 cols.into_iter().rev().find(|&c| step > 0 || c < start.col)
             } else {
@@ -458,7 +658,10 @@ impl TextEdit {
             };
             if let Some(c) = hit {
                 self.anchor = Some(Pos { line: li, col: c });
-                self.cursor = Pos { line: li, col: c + nlen };
+                self.cursor = Pos {
+                    line: li,
+                    col: c + nlen,
+                };
                 self.reveal = true;
                 return true;
             }
@@ -488,7 +691,11 @@ impl TextEdit {
     fn vcol(&self, line: usize, col: usize) -> usize {
         let mut v = 0;
         for ch in self.lines[line].chars().take(col) {
-            v = if ch == '\t' { (v / TAB + 1) * TAB } else { v + 1 };
+            v = if ch == '\t' {
+                (v / TAB + 1) * TAB
+            } else {
+                v + 1
+            };
         }
         v
     }
@@ -497,7 +704,11 @@ impl TextEdit {
     fn col_at(&self, line: usize, v: usize) -> usize {
         let mut vc = 0;
         for (i, ch) in self.lines[line].chars().enumerate() {
-            let next = if ch == '\t' { (vc / TAB + 1) * TAB } else { vc + 1 };
+            let next = if ch == '\t' {
+                (vc / TAB + 1) * TAB
+            } else {
+                vc + 1
+            };
             if v < (vc + next).div_ceil(2) {
                 return i;
             }
@@ -517,7 +728,11 @@ pub struct EditorStyle {
 
 impl Default for EditorStyle {
     fn default() -> Self {
-        Self { font_size: 13.5, line_numbers: true, highlight_line: true }
+        Self {
+            font_size: 13.5,
+            line_numbers: true,
+            highlight_line: true,
+        }
     }
 }
 
@@ -615,7 +830,11 @@ fn spans(line: &str, lang: Lang, block: &mut bool) -> Vec<(Tok, String)> {
         }
         if c == '"' || c == '\'' || c == '`' {
             // A Rust lifetime ('a) is not a string.
-            if c == '\'' && lang == Lang::Rust && chars.get(i + 2) != Some(&'\'') && chars.get(i + 1) != Some(&'\\') {
+            if c == '\''
+                && lang == Lang::Rust
+                && chars.get(i + 2) != Some(&'\'')
+                && chars.get(i + 1) != Some(&'\\')
+            {
                 push(&mut out, Tok::Punct, "'");
                 i += 1;
                 continue;
@@ -634,13 +853,19 @@ fn spans(line: &str, lang: Lang, block: &mut bool) -> Vec<(Tok, String)> {
         }
         if c.is_ascii_digit() {
             let start = i;
-            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '.' || chars[i] == '_') {
+            while i < chars.len()
+                && (chars[i].is_ascii_alphanumeric() || chars[i] == '.' || chars[i] == '_')
+            {
                 i += 1;
             }
             push(&mut out, Tok::Num, &s(start, i));
             continue;
         }
-        if c.is_alphabetic() || c == '_' || (c == '#' && lang == Lang::C) || (c == '$' && lang == Lang::Shell) {
+        if c.is_alphabetic()
+            || c == '_'
+            || (c == '#' && lang == Lang::C)
+            || (c == '$' && lang == Lang::Shell)
+        {
             let start = i;
             i += 1;
             while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
@@ -650,8 +875,10 @@ fn spans(line: &str, lang: Lang, block: &mut bool) -> Vec<(Tok, String)> {
             let k = if lang.keywords().contains(&w.as_str()) {
                 Tok::Keyword
             } else if c == '$'
-                || (lang == Lang::Toml && start == chars.iter().position(|c| !c.is_whitespace()).unwrap_or(0))
-                || (c.is_uppercase() && matches!(lang, Lang::Rust | Lang::C | Lang::JavaScript | Lang::Python))
+                || (lang == Lang::Toml
+                    && start == chars.iter().position(|c| !c.is_whitespace()).unwrap_or(0))
+                || (c.is_uppercase()
+                    && matches!(lang, Lang::Rust | Lang::C | Lang::JavaScript | Lang::Python))
             {
                 Tok::Type
             } else {
@@ -660,7 +887,11 @@ fn spans(line: &str, lang: Lang, block: &mut bool) -> Vec<(Tok, String)> {
             push(&mut out, k, &w);
             continue;
         }
-        let k = if c.is_whitespace() || c.is_alphanumeric() { Tok::Text } else { Tok::Punct };
+        let k = if c.is_whitespace() || c.is_alphanumeric() {
+            Tok::Text
+        } else {
+            Tok::Punct
+        };
         if lang == Lang::Toml && c == '[' && i == 0 {
             push(&mut out, Tok::Keyword, line);
             break;
@@ -689,16 +920,30 @@ fn expand_tabs(s: &str, start_v: usize) -> String {
 
 impl<'a, 'p> Ui<'a, 'p> {
     /// Draw and run a text editor in `r`. Returns true if the text changed.
-    pub fn text_editor(&mut self, key: &str, r: Rect, ed: &mut TextEdit, style: EditorStyle) -> bool {
+    pub fn text_editor(
+        &mut self,
+        key: &str,
+        r: Rect,
+        ed: &mut TextEdit,
+        style: EditorStyle,
+    ) -> bool {
         let t = self.theme;
         let wid = self.wid(key);
         let fs = style.font_size;
         self.text.mono = true;
-        let cw = self.text.measure("0000000000", fs, FontWeight::Regular, None).0 / 10.0;
+        let cw = self
+            .text
+            .measure("0000000000", fs, FontWeight::Regular, None)
+            .0
+            / 10.0;
         let lh = (fs * 1.5).round();
         self.text.mono = false;
         let digits = ed.lines.len().to_string().len().max(3);
-        let gutter = if style.line_numbers { digits as f32 * cw + 2.0 * space::M } else { space::S };
+        let gutter = if style.line_numbers {
+            digits as f32 * cw + 2.0 * space::M
+        } else {
+            space::S
+        };
         let text_x = r.x + gutter + space::S;
         let text_w = r.w - gutter - space::S - 10.0;
         let content_h = ed.lines.len() as f32 * lh + r.h * 0.5;
@@ -734,14 +979,38 @@ impl<'a, 'p> Ui<'a, 'p> {
                     Key::Right if m.ctrl => ed.move_to(ed.word_right(c), m.shift),
                     Key::Left => match ed.selection() {
                         Some((a, _)) if !m.shift => ed.move_to(a, false),
-                        _ if c.col > 0 => ed.move_to(Pos { col: c.col - 1, ..c }, m.shift),
-                        _ if c.line > 0 => ed.move_to(Pos { line: c.line - 1, col: ed.len(c.line - 1) }, m.shift),
+                        _ if c.col > 0 => ed.move_to(
+                            Pos {
+                                col: c.col - 1,
+                                ..c
+                            },
+                            m.shift,
+                        ),
+                        _ if c.line > 0 => ed.move_to(
+                            Pos {
+                                line: c.line - 1,
+                                col: ed.len(c.line - 1),
+                            },
+                            m.shift,
+                        ),
                         _ => {}
                     },
                     Key::Right => match ed.selection() {
                         Some((_, b)) if !m.shift => ed.move_to(b, false),
-                        _ if c.col < ed.len(c.line) => ed.move_to(Pos { col: c.col + 1, ..c }, m.shift),
-                        _ if c.line + 1 < ed.lines.len() => ed.move_to(Pos { line: c.line + 1, col: 0 }, m.shift),
+                        _ if c.col < ed.len(c.line) => ed.move_to(
+                            Pos {
+                                col: c.col + 1,
+                                ..c
+                            },
+                            m.shift,
+                        ),
+                        _ if c.line + 1 < ed.lines.len() => ed.move_to(
+                            Pos {
+                                line: c.line + 1,
+                                col: 0,
+                            },
+                            m.shift,
+                        ),
                         _ => {}
                     },
                     Key::Up | Key::Down | Key::PageUp | Key::PageDown => {
@@ -759,15 +1028,30 @@ impl<'a, 'p> Ui<'a, 'p> {
                     Key::Home if m.ctrl => ed.move_to(Pos::default(), m.shift),
                     Key::End if m.ctrl => {
                         let l = ed.lines.len() - 1;
-                        ed.move_to(Pos { line: l, col: ed.len(l) }, m.shift)
+                        ed.move_to(
+                            Pos {
+                                line: l,
+                                col: ed.len(l),
+                            },
+                            m.shift,
+                        )
                     }
                     Key::Home => {
                         // First non-blank, then column 0.
-                        let first = ed.lines[c.line].chars().take_while(|ch| ch.is_whitespace()).count();
+                        let first = ed.lines[c.line]
+                            .chars()
+                            .take_while(|ch| ch.is_whitespace())
+                            .count();
                         let col = if c.col == first { 0 } else { first };
                         ed.move_to(Pos { col, ..c }, m.shift);
                     }
-                    Key::End => ed.move_to(Pos { col: ed.len(c.line), ..c }, m.shift),
+                    Key::End => ed.move_to(
+                        Pos {
+                            col: ed.len(c.line),
+                            ..c
+                        },
+                        m.shift,
+                    ),
                     Key::Enter => {
                         ed.newline();
                         changed = true;
@@ -822,7 +1106,10 @@ impl<'a, 'p> Ui<'a, 'p> {
                                 } else {
                                     ed.lines[0].clear();
                                 }
-                                ed.cursor = ed.clamp(Pos { line: c.line, col: 0 });
+                                ed.cursor = ed.clamp(Pos {
+                                    line: c.line,
+                                    col: 0,
+                                });
                                 ed.modified = true;
                             } else {
                                 ed.snapshot(false);
@@ -845,12 +1132,21 @@ impl<'a, 'p> Ui<'a, 'p> {
                         if let Some(lc) = ed.lang.line_comment() {
                             ed.snapshot(false);
                             let (a, b) = ed.selection().unwrap_or((c, c));
-                            let all = (a.line..=b.line).all(|l| ed.lines[l].trim_start().starts_with(lc));
+                            let all =
+                                (a.line..=b.line).all(|l| ed.lines[l].trim_start().starts_with(lc));
                             for l in a.line..=b.line {
-                                let indent = ed.lines[l].chars().take_while(|ch| ch.is_whitespace()).count();
-                                let bi = ed.byte(Pos { line: l, col: indent });
+                                let indent = ed.lines[l]
+                                    .chars()
+                                    .take_while(|ch| ch.is_whitespace())
+                                    .count();
+                                let bi = ed.byte(Pos {
+                                    line: l,
+                                    col: indent,
+                                });
                                 if all {
-                                    let rest = ed.lines[l][bi..].strip_prefix(lc).unwrap_or(&ed.lines[l][bi..]);
+                                    let rest = ed.lines[l][bi..]
+                                        .strip_prefix(lc)
+                                        .unwrap_or(&ed.lines[l][bi..]);
                                     let rest = rest.strip_prefix(' ').unwrap_or(rest).to_string();
                                     ed.lines[l].truncate(bi);
                                     ed.lines[l].push_str(&rest);
@@ -890,18 +1186,33 @@ impl<'a, 'p> Ui<'a, 'p> {
         let pos_at = |ed: &TextEdit, p: (f32, f32)| {
             let line = (((p.1 - r.y + off) / lh).floor().max(0.0) as usize).min(ed.lines.len() - 1);
             let v = ((p.0 - text_x + ed.scroll_x) / cw).round().max(0.0) as usize;
-            Pos { line, col: ed.col_at(line, v) }
+            Pos {
+                line,
+                col: ed.col_at(line, v),
+            }
         };
         if let Some(p) = self.input.pointer {
             if self.input.pressed && hovered && p.0 >= r.x {
                 let at = pos_at(ed, p);
                 if self.input.clicks == 2 {
                     let (a, b) = ed.word_bounds(at);
-                    ed.anchor = Some(Pos { line: at.line, col: a });
-                    ed.cursor = Pos { line: at.line, col: b };
+                    ed.anchor = Some(Pos {
+                        line: at.line,
+                        col: a,
+                    });
+                    ed.cursor = Pos {
+                        line: at.line,
+                        col: b,
+                    };
                 } else if self.input.clicks >= 3 {
-                    ed.anchor = Some(Pos { line: at.line, col: 0 });
-                    ed.cursor = ed.clamp(Pos { line: at.line + 1, col: 0 });
+                    ed.anchor = Some(Pos {
+                        line: at.line,
+                        col: 0,
+                    });
+                    ed.cursor = ed.clamp(Pos {
+                        line: at.line + 1,
+                        col: 0,
+                    });
                     if ed.cursor.line == at.line {
                         ed.cursor.col = ed.len(at.line);
                     }
@@ -938,7 +1249,11 @@ impl<'a, 'p> Ui<'a, 'p> {
         for li in first..last {
             let y = r.y + li as f32 * lh - off;
             if style.highlight_line && focused && li == ed.cursor.line && sel.is_none() {
-                self.fill(Rect::new(r.x + gutter, y, r.w - gutter, lh), 0.0, t.surface.with_alpha(160));
+                self.fill(
+                    Rect::new(r.x + gutter, y, r.w - gutter, lh),
+                    0.0,
+                    t.surface.with_alpha(160),
+                );
             }
             // Search matches.
             if needle.len() > 1 {
@@ -950,7 +1265,11 @@ impl<'a, 'p> Ui<'a, 'p> {
                     let x0 = (text_x + v0 * cw - ed.scroll_x).max(text_x - 2.0);
                     let x1 = (text_x + v1 * cw - ed.scroll_x).min(text_x + text_w);
                     if x1 > x0 {
-                        self.fill(Rect::new(x0, y + 2.0, x1 - x0, lh - 4.0), 3.0, t.warning.with_alpha(70));
+                        self.fill(
+                            Rect::new(x0, y + 2.0, x1 - x0, lh - 4.0),
+                            3.0,
+                            t.warning.with_alpha(70),
+                        );
                     }
                 }
             }
@@ -969,7 +1288,11 @@ impl<'a, 'p> Ui<'a, 'p> {
                 let x0 = x0.max(text_x - 2.0);
                 let x1 = x1.min(text_x + text_w);
                 if x1 > x0 {
-                    self.fill(Rect::new(x0, y, x1 - x0, lh), 0.0, t.accent.with_alpha(if focused { 80 } else { 45 }));
+                    self.fill(
+                        Rect::new(x0, y, x1 - x0, lh),
+                        0.0,
+                        t.accent.with_alpha(if focused { 80 } else { 45 }),
+                    );
                 }
             }
             // Text, span by span.
@@ -981,7 +1304,16 @@ impl<'a, 'p> Ui<'a, 'p> {
                 let n = shown.chars().count();
                 let x = text_x + v as f32 * cw - ed.scroll_x;
                 if x < text_x + text_w && x + n as f32 * cw > text_x - cw {
-                    self.text.draw(self.pix, &shown, x, ty, fs, FontWeight::Regular, tok_color(t, k), None);
+                    self.text.draw(
+                        self.pix,
+                        &shown,
+                        x,
+                        ty,
+                        fs,
+                        FontWeight::Regular,
+                        tok_color(t, k),
+                        None,
+                    );
                 }
                 v += n;
             }
@@ -996,8 +1328,21 @@ impl<'a, 'p> Ui<'a, 'p> {
                 let y = r.y + li as f32 * lh - off;
                 let n = (li + 1).to_string();
                 let nw = n.len() as f32 * cw;
-                let color = if li == ed.cursor.line { t.text_dim } else { t.text_faint.with_alpha(170) };
-                self.text.draw(self.pix, &n, r.x + gutter - space::M - nw, y + (lh - (fs * 1.5).round()) / 2.0, fs, FontWeight::Regular, color, None);
+                let color = if li == ed.cursor.line {
+                    t.text_dim
+                } else {
+                    t.text_faint.with_alpha(170)
+                };
+                self.text.draw(
+                    self.pix,
+                    &n,
+                    r.x + gutter - space::M - nw,
+                    y + (lh - (fs * 1.5).round()) / 2.0,
+                    fs,
+                    FontWeight::Regular,
+                    color,
+                    None,
+                );
             }
             self.text.mono = false;
         }
@@ -1007,9 +1352,14 @@ impl<'a, 'p> Ui<'a, 'p> {
             let c = ed.cursor;
             let x = text_x + ed.vcol(c.line, c.col) as f32 * cw - ed.scroll_x;
             let y = r.y + c.line as f32 * lh - off;
-            let on = self.input.has_events() || ((self.mem_seconds() * 1.8) as u32).is_multiple_of(2);
+            let on =
+                self.input.has_events() || ((self.mem_seconds() * 1.8) as u32).is_multiple_of(2);
             if on && x >= text_x - 1.0 && x <= text_x + text_w && y > r.y - lh && y < r.bottom() {
-                self.fill(Rect::new(x - 0.5, y + 3.0, 2.0, lh - 6.0), radius::S / 6.0, t.accent);
+                self.fill(
+                    Rect::new(x - 0.5, y + 3.0, 2.0, lh - 6.0),
+                    radius::S / 6.0,
+                    t.accent,
+                );
             }
         }
         self.scrollbar(key, r, content_h);

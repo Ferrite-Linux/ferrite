@@ -44,14 +44,49 @@ pub struct App {
 
 /// The categories shown in the sidebar: (label, freedesktop categories).
 pub const CATEGORIES: &[(&str, &[&str])] = &[
-    ("Create", &["Graphics", "2DGraphics", "3DGraphics", "Photography", "AudioVideoEditing"]),
-    ("Work", &["Office", "WordProcessor", "Spreadsheet", "Presentation", "Finance", "ProjectManagement"]),
+    (
+        "Create",
+        &[
+            "Graphics",
+            "2DGraphics",
+            "3DGraphics",
+            "Photography",
+            "AudioVideoEditing",
+        ],
+    ),
+    (
+        "Work",
+        &[
+            "Office",
+            "WordProcessor",
+            "Spreadsheet",
+            "Presentation",
+            "Finance",
+            "ProjectManagement",
+        ],
+    ),
     ("Play", &["Game"]),
-    ("Audio & Video", &["AudioVideo", "Audio", "Video", "Player", "Music"]),
-    ("Internet", &["Network", "WebBrowser", "Email", "Chat", "InstantMessaging", "FileTransfer"]),
+    (
+        "Audio & Video",
+        &["AudioVideo", "Audio", "Video", "Player", "Music"],
+    ),
+    (
+        "Internet",
+        &[
+            "Network",
+            "WebBrowser",
+            "Email",
+            "Chat",
+            "InstantMessaging",
+            "FileTransfer",
+        ],
+    ),
     ("Develop", &["Development", "IDE", "TextEditor", "Debugger"]),
     ("Learn", &["Education", "Science", "Math", "Astronomy"]),
-    ("Utilities", &["Utility", "System", "Settings", "Accessibility"]),
+    (
+        "Utilities",
+        &["Utility", "System", "Settings", "Accessibility"],
+    ),
 ];
 
 /// Where AppStream collections and their icons live.
@@ -63,14 +98,20 @@ pub fn flathub_root() -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
     let base = home.join(".local/share/flatpak/appstream/flathub");
     // .../flathub/<arch>/active
-    let arch = std::fs::read_dir(&base).ok()?.flatten().find(|e| e.path().join("active").is_dir())?.path();
+    let arch = std::fs::read_dir(&base)
+        .ok()?
+        .flatten()
+        .find(|e| e.path().join("active").is_dir())?
+        .path();
     Some(arch.join("active"))
 }
 
 fn open_xml(path: &Path) -> Option<Box<dyn BufRead>> {
     let f = std::fs::File::open(path).ok()?;
     if path.extension().is_some_and(|e| e == "gz") {
-        Some(Box::new(std::io::BufReader::new(flate2::read::GzDecoder::new(f))))
+        Some(Box::new(std::io::BufReader::new(
+            flate2::read::GzDecoder::new(f),
+        )))
     } else {
         Some(Box::new(std::io::BufReader::new(f)))
     }
@@ -81,10 +122,15 @@ fn open_xml(path: &Path) -> Option<Box<dyn BufRead>> {
 pub fn load() -> Vec<App> {
     let mut apps = Vec::new();
     for root in fedora_roots() {
-        let Ok(rd) = std::fs::read_dir(root.join("xml")) else { continue };
+        let Ok(rd) = std::fs::read_dir(root.join("xml")) else {
+            continue;
+        };
         for e in rd.flatten() {
             let p = e.path();
-            let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let name = p
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
             if name.ends_with(".xml.gz") || name.ends_with(".xml") {
                 parse(&p, &root.join("icons"), Source::Fedora, &mut apps);
             }
@@ -128,7 +174,10 @@ fn parse(path: &Path, icons: &Path, source: Source, out: &mut Vec<App>) {
                 let mut width = 0u32;
                 for a in e.attributes().flatten() {
                     let k = a.key.as_ref();
-                    let v = a.unescape_value().map(|v| v.to_string()).unwrap_or_default();
+                    let v = a
+                        .unescape_value()
+                        .map(|v| v.to_string())
+                        .unwrap_or_default();
                     match k {
                         b"xml:lang" => lang = v != "en" && v != "C",
                         b"type" => ty = v,
@@ -198,7 +247,12 @@ fn parse(path: &Path, icons: &Path, source: Source, out: &mut Vec<App>) {
                     continue;
                 }
                 let Some(a) = cur.as_mut() else { continue };
-                let parent = stack.len().checked_sub(2).and_then(|i| stack.get(i)).cloned().unwrap_or_default();
+                let parent = stack
+                    .len()
+                    .checked_sub(2)
+                    .and_then(|i| stack.get(i))
+                    .cloned()
+                    .unwrap_or_default();
                 stack.pop();
                 if translated > 0 {
                     translated -= 1;
@@ -249,7 +303,12 @@ fn find_icon(icons: &Path, origin: &str, width: u32, file: &str) -> Option<PathB
     if file.is_empty() {
         return None;
     }
-    let mut sizes = vec![format!("{width}x{width}"), "128x128".into(), "64x64".into(), "48x48".into()];
+    let mut sizes = vec![
+        format!("{width}x{width}"),
+        "128x128".into(),
+        "64x64".into(),
+        "48x48".into(),
+    ];
     sizes.dedup();
     for s in sizes {
         for base in [icons.join(origin).join(&s), icons.join(&s)] {
@@ -281,7 +340,9 @@ pub fn search<'a>(apps: &'a [App], q: &str) -> Vec<&'a App> {
                     60
                 } else if name.contains(w) {
                     40
-                } else if a.keywords.iter().any(|k| k.starts_with(w)) || a.package.to_lowercase().contains(w) {
+                } else if a.keywords.iter().any(|k| k.starts_with(w))
+                    || a.package.to_lowercase().contains(w)
+                {
                     25
                 } else if a.summary.to_lowercase().contains(w) {
                     10

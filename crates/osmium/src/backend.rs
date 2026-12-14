@@ -13,7 +13,10 @@ pub const FLATHUB_URL: &str = "https://dl.flathub.org/repo/flathub.flatpakrepo";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Job {
     InstallRpm(String),
-    RemoveRpm { name: String, layered: bool },
+    RemoveRpm {
+        name: String,
+        layered: bool,
+    },
     InstallFlatpak(String),
     RemoveFlatpak(String),
     /// Add Flathub for this user and fetch its catalogue.
@@ -64,12 +67,25 @@ fn run(tx: &Sender<Progress>, prog: &str, args: &[&str]) -> (bool, Vec<String>) 
         Err(e) => return (false, vec![format!("Couldn't run {prog}: {e}")]),
     };
     let err = child.stderr.take().unwrap();
-    let err_lines = std::thread::spawn(move || BufReader::new(err).lines().map_while(Result::ok).collect::<Vec<_>>());
+    let err_lines = std::thread::spawn(move || {
+        BufReader::new(err)
+            .lines()
+            .map_while(Result::ok)
+            .collect::<Vec<_>>()
+    });
     let mut tail = Vec::new();
-    for line in BufReader::new(child.stdout.take().unwrap()).split(b'\n').map_while(Result::ok) {
+    for line in BufReader::new(child.stdout.take().unwrap())
+        .split(b'\n')
+        .map_while(Result::ok)
+    {
         // Progress bars redraw with \r: keep the latest state.
         let s = String::from_utf8_lossy(&line);
-        let s = s.rsplit('\r').find(|p| !p.trim().is_empty()).unwrap_or("").trim().to_string();
+        let s = s
+            .rsplit('\r')
+            .find(|p| !p.trim().is_empty())
+            .unwrap_or("")
+            .trim()
+            .to_string();
         if !s.is_empty() {
             let _ = tx.send(Progress::Line(s.clone()));
             tail.push(s);
@@ -89,14 +105,25 @@ fn reason(lines: &[String]) -> String {
     let l = lines
         .iter()
         .rev()
-        .find(|l| l.contains("error") || l.contains("Error") || l.contains("denied") || l.contains("not found"))
+        .find(|l| {
+            l.contains("error")
+                || l.contains("Error")
+                || l.contains("denied")
+                || l.contains("not found")
+        })
         .or_else(|| lines.last())
         .cloned()
         .unwrap_or_else(|| "It didn't work.".into());
-    let l = l.trim_start_matches("error: ").trim_start_matches("Error: ").to_string();
+    let l = l
+        .trim_start_matches("error: ")
+        .trim_start_matches("Error: ")
+        .to_string();
     if l.contains("Not authorized") || l.contains("not authorized") {
         "Only administrators can change the software on this computer.".into()
-    } else if l.contains("Could not resolve host") || l.contains("Curl error") || l.contains("Couldn't resolve") {
+    } else if l.contains("Could not resolve host")
+        || l.contains("Curl error")
+        || l.contains("Couldn't resolve")
+    {
         "Couldn't reach the internet. Check the network and try again.".into()
     } else {
         l
@@ -106,21 +133,43 @@ fn reason(lines: &[String]) -> String {
 pub fn perform(job: Job, tx: Sender<Progress>) {
     let result = match &job {
         Job::InstallRpm(name) => {
-            let (ok, lines) = run(&tx, "rpm-ostree", &["install", "--idempotent", "--allow-inactive", "--apply-live", "-y", name]);
+            let (ok, lines) = run(
+                &tx,
+                "rpm-ostree",
+                &[
+                    "install",
+                    "--idempotent",
+                    "--allow-inactive",
+                    "--apply-live",
+                    "-y",
+                    name,
+                ],
+            );
             if ok {
                 Ok((format!("{name} is installed."), false))
             } else {
                 // Applying live can be refused; the layer may still be staged.
-                let (ok, lines2) = run(&tx, "rpm-ostree", &["install", "--idempotent", "--allow-inactive", "-y", name]);
+                let (ok, lines2) = run(
+                    &tx,
+                    "rpm-ostree",
+                    &["install", "--idempotent", "--allow-inactive", "-y", name],
+                );
                 if ok {
-                    Ok((format!("{name} is installed. Restart to start using it."), true))
+                    Ok((
+                        format!("{name} is installed. Restart to start using it."),
+                        true,
+                    ))
                 } else {
                     Err(reason(&[lines, lines2].concat()))
                 }
             }
         }
         Job::RemoveRpm { name, layered } => {
-            let args: Vec<&str> = if *layered { vec!["uninstall", name] } else { vec!["override", "remove", name] };
+            let args: Vec<&str> = if *layered {
+                vec!["uninstall", name]
+            } else {
+                vec!["override", "remove", name]
+            };
             let (ok, lines) = run(&tx, "rpm-ostree", &args);
             if ok {
                 Ok((format!("{name} will be gone after a restart."), true))
@@ -129,32 +178,84 @@ pub fn perform(job: Job, tx: Sender<Progress>) {
             }
         }
         Job::SetUpFlathub => {
-            let (ok, lines) = run(&tx, "flatpak", &["remote-add", "--user", "--if-not-exists", "flathub", FLATHUB_URL]);
+            let (ok, lines) = run(
+                &tx,
+                "flatpak",
+                &[
+                    "remote-add",
+                    "--user",
+                    "--if-not-exists",
+                    "flathub",
+                    FLATHUB_URL,
+                ],
+            );
             if !ok {
                 Err(reason(&lines))
             } else {
-                let (ok, lines) = run(&tx, "flatpak", &["update", "--user", "--appstream", "flathub"]);
-                if ok { Ok(("Flathub's apps are here.".into(), false)) } else { Err(reason(&lines)) }
+                let (ok, lines) = run(
+                    &tx,
+                    "flatpak",
+                    &["update", "--user", "--appstream", "flathub"],
+                );
+                if ok {
+                    Ok(("Flathub's apps are here.".into(), false))
+                } else {
+                    Err(reason(&lines))
+                }
             }
         }
         Job::InstallFlatpak(id) => {
-            let _ = run(&tx, "flatpak", &["remote-add", "--user", "--if-not-exists", "flathub", FLATHUB_URL]);
-            let (ok, lines) = run(&tx, "flatpak", &["install", "--user", "-y", "--noninteractive", "flathub", id]);
-            if ok { Ok((format!("{id} is installed."), false)) } else { Err(reason(&lines)) }
+            let _ = run(
+                &tx,
+                "flatpak",
+                &[
+                    "remote-add",
+                    "--user",
+                    "--if-not-exists",
+                    "flathub",
+                    FLATHUB_URL,
+                ],
+            );
+            let (ok, lines) = run(
+                &tx,
+                "flatpak",
+                &["install", "--user", "-y", "--noninteractive", "flathub", id],
+            );
+            if ok {
+                Ok((format!("{id} is installed."), false))
+            } else {
+                Err(reason(&lines))
+            }
         }
         Job::RemoveFlatpak(id) => {
             let (ok, lines) = run(&tx, "flatpak", &["uninstall", "-y", "--noninteractive", id]);
-            if ok { Ok((format!("{id} is removed."), false)) } else { Err(reason(&lines)) }
+            if ok {
+                Ok((format!("{id} is removed."), false))
+            } else {
+                Err(reason(&lines))
+            }
         }
         Job::CheckUpdates => {
             let (ok, lines) = run(&tx, "rpm-ostree", &["upgrade", "--check"]);
             let flat = flatpak_updates();
-            let system = if ok && lines.iter().any(|l| l.contains("AvailableUpdate") || l.contains("Version:") || l.contains("Digest:")) {
-                Some(lines.iter().find(|l| l.trim_start().starts_with("Version:")).map(|l| l.trim().to_string()).unwrap_or_else(|| "A new version of Ferrite".into()))
+            let system = if ok
+                && lines.iter().any(|l| {
+                    l.contains("AvailableUpdate") || l.contains("Version:") || l.contains("Digest:")
+                }) {
+                Some(
+                    lines
+                        .iter()
+                        .find(|l| l.trim_start().starts_with("Version:"))
+                        .map(|l| l.trim().to_string())
+                        .unwrap_or_else(|| "A new version of Ferrite".into()),
+                )
             } else {
                 None
             };
-            let failed = !ok && !lines.iter().any(|l| l.contains("No updates available") || l.contains("No upgrade available"));
+            let failed = !ok
+                && !lines.iter().any(|l| {
+                    l.contains("No updates available") || l.contains("No upgrade available")
+                });
             if failed && flat == 0 {
                 Err(reason(&lines))
             } else {
@@ -163,19 +264,35 @@ pub fn perform(job: Job, tx: Sender<Progress>) {
                     parts.push(format!("System: {s}"));
                 }
                 if flat > 0 {
-                    parts.push(format!("{flat} app update{}", if flat == 1 { "" } else { "s" }));
+                    parts.push(format!(
+                        "{flat} app update{}",
+                        if flat == 1 { "" } else { "s" }
+                    ));
                 }
-                Ok((if parts.is_empty() { "Everything is up to date.".into() } else { parts.join(" · ") }, false))
+                Ok((
+                    if parts.is_empty() {
+                        "Everything is up to date.".into()
+                    } else {
+                        parts.join(" · ")
+                    },
+                    false,
+                ))
             }
         }
         Job::Update => {
             let mut restart = false;
             let (ok, lines) = run(&tx, "rpm-ostree", &["upgrade"]);
-            let no_update = lines.iter().any(|l| l.contains("No upgrade available") || l.contains("No updates available"));
+            let no_update = lines
+                .iter()
+                .any(|l| l.contains("No upgrade available") || l.contains("No updates available"));
             if ok && !no_update {
                 restart = true;
             }
-            let flat_ok = if has_flatpak() { run(&tx, "flatpak", &["update", "-y", "--noninteractive"]).0 } else { true };
+            let flat_ok = if has_flatpak() {
+                run(&tx, "flatpak", &["update", "-y", "--noninteractive"]).0
+            } else {
+                true
+            };
             if !ok && !no_update {
                 Err(reason(&lines))
             } else if !flat_ok {
@@ -201,7 +318,12 @@ fn flatpak_updates() -> usize {
     Command::new("flatpak")
         .args(["remote-ls", "--updates", "--columns=application"])
         .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.trim().is_empty()).count())
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .count()
+        })
         .unwrap_or(0)
 }
 
@@ -222,22 +344,38 @@ pub struct State {
 
 pub fn state() -> State {
     let mut s = State::default();
-    if let Ok(o) = Command::new("rpm").args(["-qa", "--qf", "%{NAME}\n"]).output() {
-        s.rpms = String::from_utf8_lossy(&o.stdout).lines().map(str::to_string).collect();
+    if let Ok(o) = Command::new("rpm")
+        .args(["-qa", "--qf", "%{NAME}\n"])
+        .output()
+    {
+        s.rpms = String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect();
     }
-    if let Ok(o) = Command::new("rpm-ostree").args(["status", "--json"]).output()
+    if let Ok(o) = Command::new("rpm-ostree")
+        .args(["status", "--json"])
+        .output()
         && let Ok(v) = serde_json::from_slice::<serde_json::Value>(&o.stdout)
         && let Some(deps) = v["deployments"].as_array()
         && let Some(first) = deps.first()
     {
         let list = |k: &str| -> HashSet<String> {
-            first[k].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect()
+            first[k]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect()
         };
         s.layered = list("requested-packages");
         s.layered.extend(list("requested-local-packages"));
         s.hidden = list("requested-base-removals");
         s.restart_pending = first["booted"].as_bool() == Some(false);
-        let booted = deps.iter().find(|d| d["booted"].as_bool() == Some(true)).unwrap_or(first);
+        let booted = deps
+            .iter()
+            .find(|d| d["booted"].as_bool() == Some(true))
+            .unwrap_or(first);
         s.version = booted["version"].as_str().unwrap_or("").to_string();
         s.image = booted["container-image-reference"]
             .as_str()
@@ -247,9 +385,15 @@ pub fn state() -> State {
             .to_string();
     }
     if has_flatpak()
-        && let Ok(o) = Command::new("flatpak").args(["list", "--app", "--columns=application"]).output()
+        && let Ok(o) = Command::new("flatpak")
+            .args(["list", "--app", "--columns=application"])
+            .output()
     {
-        s.flatpaks = String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+        s.flatpaks = String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect();
     }
     s
 }
@@ -258,12 +402,25 @@ pub fn state() -> State {
 pub fn search_packages(q: &str) -> Result<Vec<(String, String)>, String> {
     let pat = format!("*{}*", q.trim());
     let out = Command::new("dnf5")
-        .args(["repoquery", "--available", "--latest-limit=1", "--quiet", "--qf", "%{name}\t%{summary}\n", &pat])
+        .args([
+            "repoquery",
+            "--available",
+            "--latest-limit=1",
+            "--quiet",
+            "--qf",
+            "%{name}\t%{summary}\n",
+            &pat,
+        ])
         .env("LC_ALL", "C.UTF-8")
         .output()
         .map_err(|e| format!("Couldn't search: {e}"))?;
     if !out.status.success() {
-        return Err(reason(&String::from_utf8_lossy(&out.stderr).lines().map(str::to_string).collect::<Vec<_>>()));
+        return Err(reason(
+            &String::from_utf8_lossy(&out.stderr)
+                .lines()
+                .map(str::to_string)
+                .collect::<Vec<_>>(),
+        ));
     }
     let mut v: Vec<(String, String)> = String::from_utf8_lossy(&out.stdout)
         .lines()

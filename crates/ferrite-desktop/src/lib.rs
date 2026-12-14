@@ -35,7 +35,11 @@ pub fn kind_name(path: &Path, is_dir: bool) -> String {
     if is_dir {
         return "Folder".into();
     }
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_uppercase();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_uppercase();
     let m = mime_type(path);
     let (top, _) = m.split_once('/').unwrap_or((&m, ""));
     let what = match top {
@@ -44,7 +48,14 @@ pub fn kind_name(path: &Path, is_dir: bool) -> String {
         "video" => "video",
         "text" => "text",
         "font" => "font",
-        _ if m.contains("zip") || m.contains("tar") || m.contains("compressed") || m.contains("x-7z") || m.contains("xz") => "archive",
+        _ if m.contains("zip")
+            || m.contains("tar")
+            || m.contains("compressed")
+            || m.contains("x-7z")
+            || m.contains("xz") =>
+        {
+            "archive"
+        }
         _ if m == "application/pdf" => "document",
         _ => "file",
     };
@@ -63,12 +74,14 @@ pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len()
-            && let Ok(v) = u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).ok()?, 16) {
-                out.push(v);
-                i += 3;
-                continue;
-            }
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(v) = u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).ok()?, 16)
+        {
+            out.push(v);
+            i += 3;
+            continue;
+        }
         out.push(bytes[i]);
         i += 1;
     }

@@ -35,7 +35,11 @@ pub fn run(cmd: &[&str]) -> Result<String, String> {
     } else {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
         let err = err.strip_prefix("Error: ").unwrap_or(&err).to_string();
-        Err(if err.is_empty() { format!("{} failed", cmd[0]) } else { err })
+        Err(if err.is_empty() {
+            format!("{} failed", cmd[0])
+        } else {
+            err
+        })
     }
 }
 

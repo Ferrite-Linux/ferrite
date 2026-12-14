@@ -3,7 +3,9 @@
 mod eval;
 
 use ferrite_ui::theme::text;
-use ferrite_ui::{App, Clip, Color, FontWeight, Glyph, Key, Rect, Ui, WindowOptions, radius, space};
+use ferrite_ui::{
+    App, Clip, Color, FontWeight, Glyph, Key, Rect, Ui, WindowOptions, radius, space,
+};
 
 struct Calc {
     expr: String,
@@ -26,11 +28,36 @@ enum K {
 }
 
 const BASIC: [[(&str, &str, K); 4]; 5] = [
-    [("C", "", K::Clear), ("( )", "()", K::Fn), ("%", "%", K::Op), ("÷", "÷", K::Op)],
-    [("7", "7", K::Digit), ("8", "8", K::Digit), ("9", "9", K::Digit), ("×", "×", K::Op)],
-    [("4", "4", K::Digit), ("5", "5", K::Digit), ("6", "6", K::Digit), ("−", "−", K::Op)],
-    [("1", "1", K::Digit), ("2", "2", K::Digit), ("3", "3", K::Digit), ("+", "+", K::Op)],
-    [("0", "0", K::Digit), (".", ".", K::Digit), ("⌫", "", K::Fn), ("=", "", K::Eq)],
+    [
+        ("C", "", K::Clear),
+        ("( )", "()", K::Fn),
+        ("%", "%", K::Op),
+        ("÷", "÷", K::Op),
+    ],
+    [
+        ("7", "7", K::Digit),
+        ("8", "8", K::Digit),
+        ("9", "9", K::Digit),
+        ("×", "×", K::Op),
+    ],
+    [
+        ("4", "4", K::Digit),
+        ("5", "5", K::Digit),
+        ("6", "6", K::Digit),
+        ("−", "−", K::Op),
+    ],
+    [
+        ("1", "1", K::Digit),
+        ("2", "2", K::Digit),
+        ("3", "3", K::Digit),
+        ("+", "+", K::Op),
+    ],
+    [
+        ("0", "0", K::Digit),
+        (".", ".", K::Digit),
+        ("⌫", "", K::Fn),
+        ("=", "", K::Eq),
+    ],
 ];
 
 const SCI: [[(&str, &str); 3]; 5] = [
@@ -43,7 +70,14 @@ const SCI: [[(&str, &str); 3]; 5] = [
 
 impl Calc {
     fn new() -> Self {
-        Self { expr: String::new(), history: Vec::new(), ans: 0.0, degrees: true, scientific: false, fresh: false }
+        Self {
+            expr: String::new(),
+            history: Vec::new(),
+            ans: 0.0,
+            degrees: true,
+            scientific: false,
+            fresh: false,
+        }
     }
 
     fn preview(&self) -> Result<f64, String> {
@@ -93,7 +127,10 @@ impl Calc {
         let open = self.expr.matches('(').count();
         let close = self.expr.matches(')').count();
         let last = self.expr.chars().last();
-        let close_it = open > close && last.is_some_and(|c| c.is_ascii_digit() || c == ')' || c == 'π' || c == '%' || c == '!');
+        let close_it = open > close
+            && last.is_some_and(|c| {
+                c.is_ascii_digit() || c == ')' || c == 'π' || c == '%' || c == '!'
+            });
         self.push(if close_it { ")" } else { "(" }, K::Fn);
     }
 }
@@ -147,7 +184,11 @@ impl App for Calc {
 
         // ---- layout ----
         let pad = space::L;
-        let side = if self.scientific { (w * 0.36).min(300.0) } else { 0.0 };
+        let side = if self.scientific {
+            (w * 0.36).min(300.0)
+        } else {
+            0.0
+        };
         let display_h = (h * 0.30).clamp(130.0, 220.0);
         let disp = Rect::new(pad, pad, w - 2.0 * pad, display_h);
 
@@ -162,7 +203,13 @@ impl App for Calc {
             if on {
                 ui.fill(r, 12.0, t.surface_active);
             }
-            ui.text_center(label, r, text::SMALL, FontWeight::Medium, if on { t.text } else { t.text_dim });
+            ui.text_center(
+                label,
+                r,
+                text::SMALL,
+                FontWeight::Medium,
+                if on { t.text } else { t.text_dim },
+            );
             if c {
                 self.scientific = i == 1;
             }
@@ -171,7 +218,13 @@ impl App for Calc {
             let r = Rect::new(disp.right() - 64.0, disp.y, 64.0, 28.0);
             let (hov, c) = ui.interact_at("angle", r);
             ui.fill(r, 14.0, if hov { t.surface_hover } else { t.surface });
-            ui.text_center(if self.degrees { "DEG" } else { "RAD" }, r, text::SMALL, FontWeight::Semibold, t.accent);
+            ui.text_center(
+                if self.degrees { "DEG" } else { "RAD" },
+                r,
+                text::SMALL,
+                FontWeight::Semibold,
+                t.accent,
+            );
             if c {
                 self.degrees = !self.degrees;
             }
@@ -203,19 +256,40 @@ impl App for Calc {
         if !res_text.is_empty() {
             let fs = fit(ui, &res_text, small + 4.0);
             let (rw, _) = ui.measure(&res_text, fs, FontWeight::Regular);
-            ui.draw_text(&res_text, disp.right() - rw, y + 6.0, fs, FontWeight::Regular, t.text_dim);
+            ui.draw_text(
+                &res_text,
+                disp.right() - rw,
+                y + 6.0,
+                fs,
+                FontWeight::Regular,
+                t.text_dim,
+            );
             y -= big - 4.0;
         }
         let fs = fit(ui, &shown_expr, big);
         let (ew, _) = ui.measure(&shown_expr, fs, FontWeight::Regular);
         let ey = if res_text.is_empty() { y } else { y - 4.0 };
-        ui.draw_text(&shown_expr, disp.right() - ew, ey, fs, FontWeight::Regular, t.text);
+        ui.draw_text(
+            &shown_expr,
+            disp.right() - ew,
+            ey,
+            fs,
+            FontWeight::Regular,
+            t.text,
+        );
         if self.fresh
             && let Some((e, _)) = self.history.last()
         {
             let s = format!("{e} =");
             let (sw, _) = ui.measure(&s, small - 4.0, FontWeight::Regular);
-            ui.draw_text(&s, disp.right() - sw, ey - 26.0, small - 4.0, FontWeight::Regular, t.text_dim);
+            ui.draw_text(
+                &s,
+                disp.right() - sw,
+                ey - 26.0,
+                small - 4.0,
+                FontWeight::Regular,
+                t.text_dim,
+            );
         }
         // Older history fades upward.
         let mut hy = ey - if self.fresh { 58.0 } else { 34.0 };
@@ -232,7 +306,14 @@ impl App for Calc {
             if hov {
                 ui.fill(rr, radius::S, t.surface_hover);
             }
-            ui.draw_text(&s, disp.right() - sw - 4.0, hy, text::SMALL, FontWeight::Regular, t.text_faint);
+            ui.draw_text(
+                &s,
+                disp.right() - sw - 4.0,
+                hy,
+                text::SMALL,
+                FontWeight::Regular,
+                t.text_faint,
+            );
             if c {
                 self.push(&shown_to_input(r), K::Digit);
             }
@@ -247,22 +328,43 @@ impl App for Calc {
             let last = self.expr.chars().last().unwrap_or(' ');
             if last.is_ascii_digit() || last == ')' {
                 let (ew, _) = ui.measure(e, text::SMALL, FontWeight::Regular);
-                ui.draw_text(e, disp.right() - ew, disp.bottom() - 2.0, text::SMALL, FontWeight::Regular, t.danger);
+                ui.draw_text(
+                    e,
+                    disp.right() - ew,
+                    disp.bottom() - 2.0,
+                    text::SMALL,
+                    FontWeight::Regular,
+                    t.danger,
+                );
             }
         }
 
         // ---- keys ----
         let gap = 6.0;
-        let keys = Rect::new(pad, disp.bottom() + pad, w - 2.0 * pad, h - disp.bottom() - 2.0 * pad);
+        let keys = Rect::new(
+            pad,
+            disp.bottom() + pad,
+            w - 2.0 * pad,
+            h - disp.bottom() - 2.0 * pad,
+        );
         let kw = (keys.w - side - if side > 0.0 { gap * 2.0 } else { 0.0 } - 3.0 * gap) / 4.0;
         let kh = (keys.h - 4.0 * gap) / 5.0;
         if self.scientific {
             let sw = (side - 2.0 * gap) / 3.0;
             for (ri, row) in SCI.iter().enumerate() {
                 for (ci, (label, ins)) in row.iter().enumerate() {
-                    let r = Rect::new(keys.x + ci as f32 * (sw + gap), keys.y + ri as f32 * (kh + gap), sw, kh);
+                    let r = Rect::new(
+                        keys.x + ci as f32 * (sw + gap),
+                        keys.y + ri as f32 * (kh + gap),
+                        sw,
+                        kh,
+                    );
                     if key(ui, &format!("s{ri}{ci}"), label, r, t.surface, t.text_dim) {
-                        let kind = if ins.starts_with('^') || *ins == "!" { K::Op } else { K::Fn };
+                        let kind = if ins.starts_with('^') || *ins == "!" {
+                            K::Op
+                        } else {
+                            K::Fn
+                        };
                         self.push(ins, kind);
                     }
                 }
@@ -271,14 +373,25 @@ impl App for Calc {
         let bx = keys.x + if side > 0.0 { side + 2.0 * gap } else { 0.0 };
         for (ri, row) in BASIC.iter().enumerate() {
             for (ci, (label, ins, kind)) in row.iter().enumerate() {
-                let r = Rect::new(bx + ci as f32 * (kw + gap), keys.y + ri as f32 * (kh + gap), kw, kh);
+                let r = Rect::new(
+                    bx + ci as f32 * (kw + gap),
+                    keys.y + ri as f32 * (kh + gap),
+                    kw,
+                    kh,
+                );
                 let (bg, fg) = match kind {
                     K::Digit => (t.surface_active, t.text),
                     K::Op | K::Fn => (t.surface, t.accent),
                     K::Clear => (t.surface, t.danger),
                     K::Eq => (t.accent, t.on_accent),
                 };
-                let label = if *kind == K::Clear && !self.expr.is_empty() && !self.fresh { "C" } else if *kind == K::Clear { "AC" } else { label };
+                let label = if *kind == K::Clear && !self.expr.is_empty() && !self.fresh {
+                    "C"
+                } else if *kind == K::Clear {
+                    "AC"
+                } else {
+                    label
+                };
                 if key(ui, &format!("b{ri}{ci}"), label, r, bg, fg) {
                     match kind {
                         K::Clear => {
@@ -304,9 +417,19 @@ impl App for Calc {
 fn key(ui: &mut Ui, id: &str, label: &str, r: Rect, bg: Color, fg: Color) -> bool {
     let (hov, clicked) = ui.interact_at(id, r);
     let pressed = hov && ui.input.down;
-    let bg = if pressed { bg.mix(Color::hex(0x000000), 0.12) } else if hov { bg.mix(Color::hex(0xffffff), 0.06) } else { bg };
+    let bg = if pressed {
+        bg.mix(Color::hex(0x000000), 0.12)
+    } else if hov {
+        bg.mix(Color::hex(0xffffff), 0.06)
+    } else {
+        bg
+    };
     ui.fill(r, radius::L, bg);
-    let size = if label.chars().count() <= 2 { 22.0 } else { 16.0 };
+    let size = if label.chars().count() <= 2 {
+        22.0
+    } else {
+        16.0
+    };
     ui.text_center(label, r, size, FontWeight::Regular, fg);
     clicked
 }

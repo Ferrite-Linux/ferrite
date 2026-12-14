@@ -107,7 +107,14 @@ impl<'a, 'p> Ui<'a, 'p> {
 
     /// A button with a glyph and a label (toolbar style, no fill until
     /// hovered). Returns true when clicked.
-    pub fn glyph_button(&mut self, key: &str, g: Glyph, label: &str, r: Rect, enabled: bool) -> bool {
+    pub fn glyph_button(
+        &mut self,
+        key: &str,
+        g: Glyph,
+        label: &str,
+        r: Rect,
+        enabled: bool,
+    ) -> bool {
         let t = self.theme;
         let (hovered, clicked) = self.interact_at(key, r);
         if enabled && hovered {
@@ -115,10 +122,19 @@ impl<'a, 'p> Ui<'a, 'p> {
         }
         let color = if enabled { t.text } else { t.text_faint };
         let gs = size::ICON;
-        self.glyph(g, Rect::new(r.x + space::S + 2.0, r.y + (r.h - gs) / 2.0, gs, gs), color);
+        self.glyph(
+            g,
+            Rect::new(r.x + space::S + 2.0, r.y + (r.h - gs) / 2.0, gs, gs),
+            color,
+        );
         self.text_in(
             label,
-            Rect::new(r.x + space::S + gs + space::S, r.y, r.w - gs - 3.0 * space::S, r.h),
+            Rect::new(
+                r.x + space::S + gs + space::S,
+                r.y,
+                r.w - gs - 3.0 * space::S,
+                r.h,
+            ),
             text::BODY,
             FontWeight::Medium,
             color,
@@ -134,7 +150,14 @@ impl<'a, 'p> Ui<'a, 'p> {
 
     /// A sidebar entry: glyph and label, accent-tinted when selected.
     #[allow(clippy::too_many_arguments)]
-    pub fn sidebar_item(&mut self, key: &str, g: Glyph, label: &str, r: Rect, selected: bool) -> bool {
+    pub fn sidebar_item(
+        &mut self,
+        key: &str,
+        g: Glyph,
+        label: &str,
+        r: Rect,
+        selected: bool,
+    ) -> bool {
         let t = self.theme;
         let (hovered, clicked) = self.interact_at(key, r);
         if selected {
@@ -150,10 +173,23 @@ impl<'a, 'p> Ui<'a, 'p> {
         );
         self.text_in(
             label,
-            Rect::new(r.x + space::M + gs + space::M, r.y, r.w - gs - 3.0 * space::M, r.h),
+            Rect::new(
+                r.x + space::M + gs + space::M,
+                r.y,
+                r.w - gs - 3.0 * space::M,
+                r.h,
+            ),
             text::BODY,
-            if selected { FontWeight::Medium } else { FontWeight::Regular },
-            if selected { t.text } else { t.text.mix(t.text_dim, 0.3) },
+            if selected {
+                FontWeight::Medium
+            } else {
+                FontWeight::Regular
+            },
+            if selected {
+                t.text
+            } else {
+                t.text.mix(t.text_dim, 0.3)
+            },
             false,
         );
         clicked
@@ -173,7 +209,13 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
 
     /// A search field with a magnifier glyph; returns true when it changed.
-    pub fn search_field(&mut self, key: &str, r: Rect, value: &mut String, placeholder: &str) -> bool {
+    pub fn search_field(
+        &mut self,
+        key: &str,
+        r: Rect,
+        value: &mut String,
+        placeholder: &str,
+    ) -> bool {
         let t = self.theme;
         let changed = self.text_field_at(key, r, value, placeholder, false);
         let gs = size::ICON;
@@ -277,11 +319,21 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
 
     /// Break `text` into lines no wider than `w`.
-    pub fn wrap(&mut self, text: &str, w: f32, size: f32, weight: crate::canvas::FontWeight) -> Vec<String> {
+    pub fn wrap(
+        &mut self,
+        text: &str,
+        w: f32,
+        size: f32,
+        weight: crate::canvas::FontWeight,
+    ) -> Vec<String> {
         let mut lines = Vec::new();
         let mut cur = String::new();
         for word in text.split_whitespace() {
-            let candidate = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
+            let candidate = if cur.is_empty() {
+                word.to_string()
+            } else {
+                format!("{cur} {word}")
+            };
             if !cur.is_empty() && self.measure(&candidate, size, weight).0 > w {
                 lines.push(std::mem::replace(&mut cur, word.to_string()));
             } else {
@@ -342,13 +394,19 @@ impl<'a, 'p> Ui<'a, 'p> {
         let mut w: f32 = 180.0;
         for it in items {
             let lw = self.measure(&it.label, text::BODY, FontWeight::Regular).0;
-            let sw = self.measure(&it.shortcut, text::SMALL, FontWeight::Regular).0;
+            let sw = self
+                .measure(&it.shortcut, text::SMALL, FontWeight::Regular)
+                .0;
             w = w.max(lw + sw + 2.0 * space::M + size::ICON + space::M + space::XL);
         }
         let h = items.len() as f32 * row + seps * (space::S + 1.0) + 2.0 * pad;
         let (ww, wh) = crate::canvas::logical_size(self.pix);
         let x = at.0.min(ww - w - space::XS).max(space::XS);
-        let y = if at.1 + h > wh - space::XS { (at.1 - h).max(space::XS) } else { at.1 };
+        let y = if at.1 + h > wh - space::XS {
+            (at.1 - h).max(space::XS)
+        } else {
+            at.1
+        };
         let r = Rect::new(x, y, w, h);
         let mut chosen = None;
         let close = self.overlay(|ui| {
@@ -360,13 +418,25 @@ impl<'a, 'p> Ui<'a, 'p> {
             for (i, it) in items.iter().enumerate() {
                 if it.separator {
                     cy += space::S / 2.0;
-                    ui.fill(Rect::new(r.x + space::S, cy, r.w - 2.0 * space::S, 1.0), 0.0, t.separator);
+                    ui.fill(
+                        Rect::new(r.x + space::S, cy, r.w - 2.0 * space::S, 1.0),
+                        0.0,
+                        t.separator,
+                    );
                     cy += space::S / 2.0 + 1.0;
                 }
                 let rr = Rect::new(r.x + pad, cy, r.w - 2.0 * pad, row);
                 let (hovered, clicked) = ui.interact(wid ^ (i as u64 + 1).wrapping_mul(0x9e37), rr);
                 if hovered && it.enabled {
-                    ui.fill(rr, radius::S, if it.danger { t.danger.with_alpha(40) } else { t.surface_hover });
+                    ui.fill(
+                        rr,
+                        radius::S,
+                        if it.danger {
+                            t.danger.with_alpha(40)
+                        } else {
+                            t.surface_hover
+                        },
+                    );
                 }
                 let color = if !it.enabled {
                     t.text_faint
@@ -378,12 +448,27 @@ impl<'a, 'p> Ui<'a, 'p> {
                 let mut tx = rr.x + space::S + 2.0;
                 if let Some(g) = it.glyph {
                     let gs = size::ICON;
-                    ui.glyph(g, Rect::new(tx, rr.y + (row - gs) / 2.0, gs, gs), if it.enabled && !it.danger { t.text_dim } else { color });
+                    ui.glyph(
+                        g,
+                        Rect::new(tx, rr.y + (row - gs) / 2.0, gs, gs),
+                        if it.enabled && !it.danger {
+                            t.text_dim
+                        } else {
+                            color
+                        },
+                    );
                 }
                 if has_glyphs {
                     tx += size::ICON + space::S + 2.0;
                 }
-                ui.text_in(&it.label, Rect::new(tx, rr.y, rr.right() - tx, row), text::BODY, FontWeight::Regular, color, false);
+                ui.text_in(
+                    &it.label,
+                    Rect::new(tx, rr.y, rr.right() - tx, row),
+                    text::BODY,
+                    FontWeight::Regular,
+                    color,
+                    false,
+                );
                 if !it.shortcut.is_empty() {
                     ui.text_in(
                         &it.shortcut,
@@ -413,19 +498,18 @@ impl<'a, 'p> Ui<'a, 'p> {
     /// A modal dialog `w` x `h`, centred over a dimmed window. `f` draws its
     /// content inside the card's padding and returns what the dialog
     /// decided; Escape is reported as `on_escape`.
-    pub fn dialog<R>(
-        &mut self,
-        w: f32,
-        h: f32,
-        f: impl FnOnce(&mut Ui<'a, 'p>, Rect) -> R,
-    ) -> R {
+    pub fn dialog<R>(&mut self, w: f32, h: f32, f: impl FnOnce(&mut Ui<'a, 'p>, Rect) -> R) -> R {
         let t = self.theme;
         let (ww, wh) = crate::canvas::logical_size(self.pix);
         let w = w.min(ww - 2.0 * space::L);
         let h = h.min(wh - 2.0 * space::L);
         let card = Rect::new((ww - w) / 2.0, (wh - h) / 2.0, w, h);
         self.overlay(|ui| {
-            ui.fill(Rect::new(0.0, 0.0, ww, wh), 0.0, Color::rgb(0, 0, 0).with_alpha(110));
+            ui.fill(
+                Rect::new(0.0, 0.0, ww, wh),
+                0.0,
+                Color::rgb(0, 0, 0).with_alpha(110),
+            );
             ui.shadow(card, radius::XL, elevation::HIGH);
             ui.fill(card, radius::XL, t.surface);
             ui.stroke(card, radius::XL, 1.0, t.border);
@@ -444,11 +528,23 @@ impl<'a, 'p> Ui<'a, 'p> {
         cancel: usize,
     ) -> Option<usize> {
         let t = self.theme;
-        let msg_h = self.text.measure(message, text::BODY, FontWeight::Regular, Some(380.0)).1;
+        let msg_h = self
+            .text
+            .measure(message, text::BODY, FontWeight::Regular, Some(380.0))
+            .1;
         let h = space::XL * 2.0 + 28.0 + space::S + msg_h + space::XL + size::CONTROL;
         self.dialog(428.0, h, |ui, r| {
             ui.draw_text(title, r.x, r.y, text::TITLE3, FontWeight::Semibold, t.text);
-            ui.text.draw(ui.pix, message, r.x, r.y + 28.0 + space::S, text::BODY, FontWeight::Regular, t.text_dim, Some(r.w));
+            ui.text.draw(
+                ui.pix,
+                message,
+                r.x,
+                r.y + 28.0 + space::S,
+                text::BODY,
+                FontWeight::Regular,
+                t.text_dim,
+                Some(r.w),
+            );
             let items: Vec<(&str, crate::ui::ButtonKind, bool)> =
                 buttons.iter().map(|(l, k)| (*l, *k, true)).collect();
             let row = Rect::new(r.x, r.bottom() - size::CONTROL, r.w, size::CONTROL);
@@ -467,13 +563,25 @@ impl<'a, 'p> Ui<'a, 'p> {
 
     /// A row of closable tabs across `r`. `dirty[i]` marks unsaved tabs (a
     /// dot instead of the close button until hovered).
-    pub fn tabs(&mut self, key: &str, r: Rect, labels: &[String], dirty: &[bool], selected: usize) -> Option<TabEvent> {
+    pub fn tabs(
+        &mut self,
+        key: &str,
+        r: Rect,
+        labels: &[String],
+        dirty: &[bool],
+        selected: usize,
+    ) -> Option<TabEvent> {
         let t = self.theme;
         let mut ev = None;
         let n = labels.len().max(1) as f32;
         let tw = ((r.w - space::S) / n).clamp(80.0, 220.0);
         for (i, label) in labels.iter().enumerate() {
-            let tr = Rect::new(r.x + space::XS + i as f32 * tw, r.y + space::XS, tw - space::XS, r.h - 2.0 * space::XS);
+            let tr = Rect::new(
+                r.x + space::XS + i as f32 * tw,
+                r.y + space::XS,
+                tw - space::XS,
+                r.h - 2.0 * space::XS,
+            );
             let (hovered, clicked) = self.interact_at(&format!("{key}/{i}"), tr);
             let on = i == selected;
             if on {
@@ -486,7 +594,11 @@ impl<'a, 'p> Ui<'a, 'p> {
                 label,
                 Rect::new(tr.x + space::M, tr.y, tr.w - space::M - 30.0, tr.h),
                 text::SMALL,
-                if on { FontWeight::Medium } else { FontWeight::Regular },
+                if on {
+                    FontWeight::Medium
+                } else {
+                    FontWeight::Regular
+                },
                 if on { t.text } else { t.text_dim },
                 false,
             );
@@ -532,8 +644,22 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.fill(r, 0.0, t.chrome);
         self.fill(Rect::new(r.x, r.y, r.w, 1.0), 0.0, t.separator);
         let inner = Rect::new(r.x + space::M, r.y, r.w - 2.0 * space::M, r.h);
-        self.text_in(left, inner, text::CAPTION, FontWeight::Regular, t.text_dim, false);
-        self.text_in(right, inner, text::CAPTION, FontWeight::Regular, t.text_dim, true);
+        self.text_in(
+            left,
+            inner,
+            text::CAPTION,
+            FontWeight::Regular,
+            t.text_dim,
+            false,
+        );
+        self.text_in(
+            right,
+            inner,
+            text::CAPTION,
+            FontWeight::Regular,
+            t.text_dim,
+            true,
+        );
     }
 
     /// A toast-like message at the bottom centre of the window.
@@ -546,6 +672,13 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.fill(r, 20.0, t.surface_active);
         let dot = Rect::new(r.x + space::L - 2.0, r.y + 16.0, 8.0, 8.0);
         self.fill(dot, 4.0, if error { t.danger } else { t.success });
-        self.text_in(msg, Rect::new(r.x + space::L + 14.0, r.y, w, r.h), text::BODY, FontWeight::Medium, t.text, false);
+        self.text_in(
+            msg,
+            Rect::new(r.x + space::L + 14.0, r.y, w, r.h),
+            text::BODY,
+            FontWeight::Medium,
+            t.text,
+            false,
+        );
     }
 }

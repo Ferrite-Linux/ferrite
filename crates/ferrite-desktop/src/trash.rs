@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 pub fn dir() -> PathBuf {
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share"));
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share")
+        });
     base.join("Trash")
 }
 
@@ -36,12 +38,16 @@ fn decode(s: &str) -> String {
     let mut out = Vec::new();
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len()
-            && let Some(v) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
-                out.push(v);
-                i += 3;
-                continue;
-            }
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let Some(v) = std::str::from_utf8(&b[i + 1..i + 3])
+                .ok()
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+        {
+            out.push(v);
+            i += 3;
+            continue;
+        }
         out.push(b[i]);
         i += 1;
     }
@@ -54,7 +60,10 @@ pub fn trash(path: &Path) -> std::io::Result<()> {
     let d = dir();
     std::fs::create_dir_all(d.join("files"))?;
     std::fs::create_dir_all(d.join("info"))?;
-    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "file".into());
     let target = crate::unique_name(&d.join("files"), &name);
     let tname = target.file_name().unwrap().to_string_lossy().to_string();
     let info = format!(
@@ -79,7 +88,8 @@ pub fn list() -> Vec<Trashed> {
     };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().to_string();
-        let info = std::fs::read_to_string(d.join("info").join(format!("{name}.trashinfo"))).unwrap_or_default();
+        let info = std::fs::read_to_string(d.join("info").join(format!("{name}.trashinfo")))
+            .unwrap_or_default();
         let mut original = PathBuf::from(&name);
         let mut deleted = String::new();
         for l in info.lines() {
@@ -89,7 +99,11 @@ pub fn list() -> Vec<Trashed> {
                 deleted = t.replace('T', " ");
             }
         }
-        v.push(Trashed { path: e.path(), original, deleted });
+        v.push(Trashed {
+            path: e.path(),
+            original,
+            deleted,
+        });
     }
     v
 }
@@ -98,7 +112,11 @@ pub fn list() -> Vec<Trashed> {
 pub fn restore(item: &Trashed) -> std::io::Result<PathBuf> {
     let parent = item.original.parent().unwrap_or(Path::new("/"));
     std::fs::create_dir_all(parent)?;
-    let name = item.original.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let name = item
+        .original
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
     let to = crate::unique_name(parent, &name);
     crate::move_path(&item.path, &to)?;
     forget(item);
@@ -114,7 +132,11 @@ pub fn delete(item: &Trashed) -> std::io::Result<()> {
 
 fn forget(item: &Trashed) {
     if let Some(n) = item.path.file_name() {
-        let _ = std::fs::remove_file(dir().join("info").join(format!("{}.trashinfo", n.to_string_lossy())));
+        let _ = std::fs::remove_file(
+            dir()
+                .join("info")
+                .join(format!("{}.trashinfo", n.to_string_lossy())),
+        );
     }
 }
 

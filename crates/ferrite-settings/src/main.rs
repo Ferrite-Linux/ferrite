@@ -50,7 +50,12 @@ const PAGES: [(Page, &str, &str, Glyph); 14] = [
     (Page::Power, "Power", "power", Glyph::Battery),
     (Page::Network, "Network", "network", Glyph::Wifi),
     (Page::Bluetooth, "Bluetooth", "bluetooth", Glyph::Bluetooth),
-    (Page::Printers, "Printers & scanners", "printers", Glyph::Printer),
+    (
+        Page::Printers,
+        "Printers & scanners",
+        "printers",
+        Glyph::Printer,
+    ),
     (Page::Input, "Keyboard & mouse", "input", Glyph::Keyboard),
     (Page::Shortcuts, "Shortcuts", "shortcuts", Glyph::Command),
     (
@@ -59,7 +64,12 @@ const PAGES: [(Page, &str, &str, Glyph); 14] = [
         "notifications",
         Glyph::Bell,
     ),
-    (Page::Accessibility, "Accessibility", "accessibility", Glyph::Accessibility),
+    (
+        Page::Accessibility,
+        "Accessibility",
+        "accessibility",
+        Glyph::Accessibility,
+    ),
     (Page::Users, "Users", "users", Glyph::Users),
     (Page::Time, "Date & time", "time", Glyph::Clock),
     (Page::About, "About", "about", Glyph::Info),
@@ -1304,7 +1314,11 @@ impl App for Settings {
 
     fn theme(&self) -> Option<Theme> {
         let a = &self.cfg.accessibility;
-        Some(Theme::for_settings(self.cfg.accent(), a.high_contrast, a.large_text))
+        Some(Theme::for_settings(
+            self.cfg.accent(),
+            a.high_contrast,
+            a.large_text,
+        ))
     }
 }
 

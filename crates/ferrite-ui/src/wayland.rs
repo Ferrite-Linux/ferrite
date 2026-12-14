@@ -24,8 +24,8 @@ use smithay_client_toolkit::{
             globals::registry_queue_init,
             protocol::{
                 wl_data_device::WlDataDevice, wl_data_device_manager::DndAction,
-                wl_data_source::WlDataSource, wl_keyboard, wl_output, wl_pointer, wl_seat,
-                wl_shm, wl_surface,
+                wl_data_source::WlDataSource, wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm,
+                wl_surface,
             },
         },
     },
@@ -56,7 +56,13 @@ const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
 const BTN_MIDDLE: u32 = 0x112;
 
-const TEXT_MIMES: &[&str] = &["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING", "TEXT"];
+const TEXT_MIMES: &[&str] = &[
+    "text/plain;charset=utf-8",
+    "UTF8_STRING",
+    "text/plain",
+    "STRING",
+    "TEXT",
+];
 const URI_MIME: &str = "text/uri-list";
 const GNOME_FILES: &str = "x-special/gnome-copied-files";
 
@@ -575,7 +581,11 @@ impl State {
             self.dirty = true;
             return;
         }
-        let Some(offer) = self.data_device.as_ref().and_then(|d| d.data().selection_offer()) else {
+        let Some(offer) = self
+            .data_device
+            .as_ref()
+            .and_then(|d| d.data().selection_offer())
+        else {
             return;
         };
         let mimes = offer.with_mime_types(|m| m.to_vec());
@@ -624,12 +634,14 @@ impl State {
             }
             let _ = tx.send(pasted);
         });
-        let _ = self.loop_handle.insert_source(rx, |event, _, state: &mut State| {
-            if let smithay_client_toolkit::reexports::calloop::channel::Event::Msg(p) = event {
-                state.input.paste = Some(p);
-                state.dirty = true;
-            }
-        });
+        let _ = self
+            .loop_handle
+            .insert_source(rx, |event, _, state: &mut State| {
+                if let smithay_client_toolkit::reexports::calloop::channel::Event::Msg(p) = event {
+                    state.input.paste = Some(p);
+                    state.dirty = true;
+                }
+            });
     }
 }
 
@@ -654,7 +666,16 @@ fn paths_text(paths: &[std::path::PathBuf]) -> String {
 }
 
 impl DataDeviceHandler for State {
-    fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64, _: &wl_surface::WlSurface) {}
+    fn enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlDataDevice,
+        _: f64,
+        _: f64,
+        _: &wl_surface::WlSurface,
+    ) {
+    }
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
     fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64) {}
     fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
@@ -662,12 +683,33 @@ impl DataDeviceHandler for State {
 }
 
 impl DataOfferHandler for State {
-    fn source_actions(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &mut DragOffer, _: DndAction) {}
-    fn selected_action(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &mut DragOffer, _: DndAction) {}
+    fn source_actions(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &mut DragOffer,
+        _: DndAction,
+    ) {
+    }
+    fn selected_action(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &mut DragOffer,
+        _: DndAction,
+    ) {
+    }
 }
 
 impl DataSourceHandler for State {
-    fn accept_mime(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: Option<String>) {}
+    fn accept_mime(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlDataSource,
+        _: Option<String>,
+    ) {
+    }
     fn send_request(
         &mut self,
         _: &Connection,
@@ -701,7 +743,11 @@ impl DataSourceHandler for State {
         });
     }
     fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
-        if self.offer.as_ref().is_some_and(|o| o.source.inner() == source) {
+        if self
+            .offer
+            .as_ref()
+            .is_some_and(|o| o.source.inner() == source)
+        {
             self.offer = None;
         }
     }

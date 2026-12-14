@@ -19,10 +19,16 @@ pub struct Audio {
 
 impl Audio {
     pub fn output(&self) -> Option<&Device> {
-        self.outputs.iter().find(|d| d.default).or(self.outputs.first())
+        self.outputs
+            .iter()
+            .find(|d| d.default)
+            .or(self.outputs.first())
     }
     pub fn input(&self) -> Option<&Device> {
-        self.inputs.iter().find(|d| d.default).or(self.inputs.first())
+        self.inputs
+            .iter()
+            .find(|d| d.default)
+            .or(self.inputs.first())
     }
 }
 
@@ -36,7 +42,11 @@ fn parse_status(text: &str) -> Audio {
     let mut in_audio = false;
     let mut section = "";
     for raw in text.lines() {
-        if !raw.starts_with(' ') && !raw.starts_with('│') && !raw.starts_with('├') && !raw.starts_with('└') {
+        if !raw.starts_with(' ')
+            && !raw.starts_with('│')
+            && !raw.starts_with('├')
+            && !raw.starts_with('└')
+        {
             in_audio = raw.trim() == "Audio";
             continue;
         }
@@ -57,14 +67,29 @@ fn parse_status(text: &str) -> Audio {
         }
         let default = line.starts_with('*');
         let line = line.trim_start_matches('*').trim();
-        let Some((id, rest)) = line.split_once(". ") else { continue };
+        let Some((id, rest)) = line.split_once(". ") else {
+            continue;
+        };
         let Ok(id) = id.trim().parse() else { continue };
         let (name, vol) = match rest.rsplit_once("[vol:") {
-            Some((n, v)) => (n.trim().to_string(), v.trim_end_matches(']').trim().to_string()),
+            Some((n, v)) => (
+                n.trim().to_string(),
+                v.trim_end_matches(']').trim().to_string(),
+            ),
             None => (rest.trim().to_string(), String::new()),
         };
-        let volume = vol.split_whitespace().next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
-        let d = Device { id, name, volume, muted: vol.contains("MUTED"), default };
+        let volume = vol
+            .split_whitespace()
+            .next()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0.0);
+        let d = Device {
+            id,
+            name,
+            volume,
+            muted: vol.contains("MUTED"),
+            default,
+        };
         if section == "sinks" {
             audio.outputs.push(d);
         } else {
@@ -92,7 +117,11 @@ pub fn set_volume(v: f32) -> Result<(), String> {
 
 /// Up or down by `step` (0.05 = 5%), never past 100% this way.
 pub fn change_volume(step: f32) -> Result<(), String> {
-    let pct = format!("{}%{}", (step.abs() * 100.0).round(), if step > 0.0 { "+" } else { "-" });
+    let pct = format!(
+        "{}%{}",
+        (step.abs() * 100.0).round(),
+        if step > 0.0 { "+" } else { "-" }
+    );
     run(&["wpctl", "set-volume", "-l", "1.0", SINK, &pct])?;
     run(&["wpctl", "set-mute", SINK, "0"]).map(|_| ())
 }
@@ -110,11 +139,23 @@ pub fn mic_muted() -> bool {
 }
 
 pub fn set_device_volume(id: u32, v: f32) -> Result<(), String> {
-    run(&["wpctl", "set-volume", &id.to_string(), &format!("{:.2}", v.clamp(0.0, 1.5))]).map(|_| ())
+    run(&[
+        "wpctl",
+        "set-volume",
+        &id.to_string(),
+        &format!("{:.2}", v.clamp(0.0, 1.5)),
+    ])
+    .map(|_| ())
 }
 
 pub fn set_device_mute(id: u32, muted: bool) -> Result<(), String> {
-    run(&["wpctl", "set-mute", &id.to_string(), if muted { "1" } else { "0" }]).map(|_| ())
+    run(&[
+        "wpctl",
+        "set-mute",
+        &id.to_string(),
+        if muted { "1" } else { "0" },
+    ])
+    .map(|_| ())
 }
 
 pub fn set_default(id: u32) -> Result<(), String> {
