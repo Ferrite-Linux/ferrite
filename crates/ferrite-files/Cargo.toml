@@ -1,0 +1,17 @@
+[package]
+name = "ferrite-files"
+description = "Files: Ferrite's file manager"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ferrite-files"
+path = "src/main.rs"
+
+[dependencies]
+ferrite-ui = { path = "../ferrite-ui" }
+ferrite-desktop = { path = "../ferrite-desktop" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico"] }
+serde_json = "1"

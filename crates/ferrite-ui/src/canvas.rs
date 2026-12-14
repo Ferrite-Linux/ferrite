@@ -74,6 +74,7 @@ struct LayoutKey {
     size_bits: u32,
     weight: FontWeight,
     width_bits: u32,
+    mono: bool,
 }
 
 /// Shapes and rasterizes text. One per window; keeps shaped layouts cached.
@@ -84,6 +85,10 @@ pub struct TextEngine {
     /// Inter is installed (the desktop's UI font); otherwise the system sans.
     inter: bool,
     inter_display: bool,
+    /// Text outside this rectangle is not drawn (scrolling lists).
+    pub clip: Option<Rect>,
+    /// Lay out the next calls in the monospace font.
+    pub mono: bool,
 }
 
 impl Default for TextEngine {
@@ -94,7 +99,23 @@ impl Default for TextEngine {
 
 impl TextEngine {
     pub fn new() -> Self {
-        let fonts = FontSystem::new();
+        let mut fonts = FontSystem::new();
+        // A real monospace face for code: the image ships Noto Sans Mono;
+        // otherwise any face that says it is monospaced.
+        let mono = ["Noto Sans Mono", "JetBrains Mono", "DejaVu Sans Mono", "Liberation Mono", "Source Code Pro"]
+            .into_iter()
+            .find(|n| fonts.db().faces().any(|f| f.families.iter().any(|(m, _)| m == n)))
+            .map(str::to_string)
+            .or_else(|| {
+                fonts
+                    .db()
+                    .faces()
+                    .find(|f| f.monospaced)
+                    .and_then(|f| f.families.first().map(|(n, _)| n.clone()))
+            });
+        if let Some(m) = mono {
+            fonts.db_mut().set_monospace_family(m);
+        }
         let has = |name: &str| {
             fonts
                 .db()
@@ -108,6 +129,8 @@ impl TextEngine {
             layouts: HashMap::new(),
             inter,
             inter_display,
+            clip: None,
+            mono: false,
         }
     }
 
@@ -123,21 +146,30 @@ impl TextEngine {
             size_bits: size.to_bits(),
             weight,
             width_bits: max_width.unwrap_or(-1.0).to_bits(),
+            mono: self.mono,
         };
-        if self.layouts.len() > 1024 {
+        if self.layouts.len() > 4096 {
             self.layouts.clear();
         }
         let fonts = &mut self.fonts;
         // Inter Display is drawn for the larger sizes it was made for.
-        let family = if size >= 20.0 && self.inter_display {
+        let family = if self.mono {
+            Family::Monospace
+        } else if size >= 20.0 && self.inter_display {
             Family::Name("Inter Display")
         } else if self.inter {
             Family::Name("Inter")
         } else {
             Family::SansSerif
         };
-        self.layouts.entry(key).or_insert_with(|| {
-            let line = if size >= 20.0 { 1.2 } else { 1.4 };
+        self.layouts.entry(key.clone()).or_insert_with(|| {
+            let line = if key.mono {
+                1.5
+            } else if size >= 20.0 {
+                1.2
+            } else {
+                1.4
+            };
             let mut buf = Buffer::new(fonts, Metrics::new(size, (size * line).round()));
             buf.set_size(max_width, None);
             let attrs = Attrs::new().family(family).weight(weight.cosmic());
@@ -185,11 +217,21 @@ impl TextEngine {
             size_bits: size.to_bits(),
             weight,
             width_bits: max_width.unwrap_or(-1.0).to_bits(),
+            mono: self.mono,
         };
         let Some(buf) = self.layouts.get_mut(&key) else {
             return;
         };
         let (pw, ph) = (pix.width() as i32, pix.height() as i32);
+        let (cx0, cy0, cx1, cy1) = match self.clip {
+            Some(c) => (
+                c.x.max(0.0) as i32,
+                c.y.max(0.0) as i32,
+                (c.right() as i32).min(pw),
+                (c.bottom() as i32).min(ph),
+            ),
+            None => (0, 0, pw, ph),
+        };
         let data = pix.data_mut();
         let (ox, oy) = (x.round() as i32, y.round() as i32);
         let color = cosmic_text::Color::rgba(color.r, color.g, color.b, color.a);
@@ -206,7 +248,7 @@ impl TextEngine {
                     for xx in 0..w as i32 {
                         let px = ox + gx + xx;
                         let py = oy + gy + yy;
-                        if px < 0 || py < 0 || px >= pw || py >= ph {
+                        if px < cx0 || py < cy0 || px >= cx1 || py >= cy1 {
                             continue;
                         }
                         let i = ((py * pw + px) * 4) as usize;
@@ -469,6 +511,51 @@ pub fn draw_logo(pix: &mut PixmapMut, cx: f32, cy: f32, size: f32, body: Color, 
 }
 
 /// Draw `img` scaled into `r`.
+/// Draw `img` stretched into `dst` (its size after turning), turned
+/// `turns` quarter turns clockwise, only where it overlaps `clip`. Sharp
+/// pixels when enlarged a lot, smooth otherwise.
+pub fn draw_image_in(pix: &mut PixmapMut, img: &crate::icons::Image, dst: Rect, turns: u8, clip: Rect) {
+    let Some(src) = tiny_skia::PixmapRef::from_bytes(&img.data, img.width, img.height) else {
+        return;
+    };
+    let x0 = dst.x.max(clip.x).max(0.0);
+    let y0 = dst.y.max(clip.y).max(0.0);
+    let x1 = dst.right().min(clip.right()).min(pix.width() as f32);
+    let y1 = dst.bottom().min(clip.bottom()).min(pix.height() as f32);
+    let Some(vis) = tiny_skia::Rect::from_ltrb(x0, y0, x1, y1) else {
+        return;
+    };
+    let (iw, ih) = (img.width as f32, img.height as f32);
+    let (s, t) = match turns % 4 {
+        0 => {
+            let (sx, sy) = (dst.w / iw, dst.h / ih);
+            (sx, Transform::from_row(sx, 0.0, 0.0, sy, dst.x, dst.y))
+        }
+        1 => {
+            let s = dst.h / iw;
+            (s, Transform::from_row(0.0, s, -s, 0.0, dst.right(), dst.y))
+        }
+        2 => {
+            let s = dst.w / iw;
+            (s, Transform::from_row(-s, 0.0, 0.0, -s, dst.right(), dst.bottom()))
+        }
+        _ => {
+            let s = dst.w / ih;
+            (s, Transform::from_row(0.0, -s, s, 0.0, dst.x, dst.bottom()))
+        }
+    };
+    let quality = if s >= 2.0 || (s - 1.0).abs() < 0.01 {
+        tiny_skia::FilterQuality::Nearest
+    } else {
+        tiny_skia::FilterQuality::Bilinear
+    };
+    let paint = tiny_skia::Paint {
+        shader: tiny_skia::Pattern::new(src, tiny_skia::SpreadMode::Pad, quality, 1.0, t),
+        ..Default::default()
+    };
+    pix.fill_rect(vis, &paint, Transform::identity(), None);
+}
+
 pub fn draw_image(pix: &mut PixmapMut, img: &crate::icons::Image, r: Rect) {
     let Some(src) = tiny_skia::PixmapRef::from_bytes(&img.data, img.width, img.height) else {
         return;

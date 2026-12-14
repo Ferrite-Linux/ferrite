@@ -1,0 +1,13 @@
+[package]
+name = "ferrite-text"
+description = "Text Editor: Ferrite's plain-text and code editor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ferrite-text"
+path = "src/main.rs"
+
+[dependencies]
+ferrite-ui = { path = "../ferrite-ui" }

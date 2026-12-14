@@ -1,0 +1,15 @@
+[package]
+name = "ferrite-disks"
+description = "Disks: drives, partitions, formatting and drive health"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ferrite-disks"
+path = "src/main.rs"
+
+[dependencies]
+ferrite-ui = { path = "../ferrite-ui" }
+zbus = "5"
+serde = "1"

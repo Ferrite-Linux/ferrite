@@ -1,0 +1,10 @@
+[package]
+name = "ferrite-desktop"
+description = "Shared desktop plumbing for Ferrite's apps: file types, default apps, launching, Trash"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mime_guess = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

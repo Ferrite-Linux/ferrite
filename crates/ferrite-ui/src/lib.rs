@@ -13,14 +13,18 @@ pub mod icons;
 pub mod theme;
 pub mod ui;
 pub mod wallpaper;
+pub mod widgets;
+pub mod editor;
+pub mod picker;
 #[cfg(feature = "wayland")]
 mod wayland;
 
 pub use canvas::{FontWeight, Rect, TextEngine};
 pub use glyphs::Glyph;
+pub use widgets::{MenuItem, TabEvent};
 pub use icons::Image;
 pub use theme::{Color, Shadow, Theme, elevation, radius, size, space};
-pub use ui::{ButtonKind, Input, Key, Row, StepState, Ui, UiMemory, check_mark};
+pub use ui::{ButtonKind, Clip, Input, Key, Mods, Pasted, Row, StepState, Ui, UiMemory, check_mark};
 
 #[derive(Clone, Debug)]
 pub struct WindowOptions {
@@ -42,6 +46,23 @@ pub trait App {
         false
     }
 
+    /// The user asked to close the window (its close button or a shortcut).
+    /// Return false to stay open, e.g. to ask about unsaved changes first.
+    fn close_requested(&mut self) -> bool {
+        true
+    }
+
+    /// Whether the window should be fullscreen (checked every frame); None
+    /// leaves it as it is.
+    fn fullscreen(&self) -> Option<bool> {
+        None
+    }
+
+    /// Return true to be drawn every display frame (e.g. while video plays).
+    fn wants_frames(&self) -> bool {
+        false
+    }
+
     /// Return true to close the window.
     fn should_exit(&self) -> bool {
         false
@@ -49,6 +70,11 @@ pub trait App {
 
     /// The theme to draw with (checked every frame); None keeps the default.
     fn theme(&self) -> Option<Theme> {
+        None
+    }
+
+    /// The window title (checked every frame); None keeps the one it opened with.
+    fn title(&self) -> Option<String> {
         None
     }
 }

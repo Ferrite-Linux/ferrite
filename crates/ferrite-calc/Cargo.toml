@@ -1,0 +1,13 @@
+[package]
+name = "ferrite-calc"
+description = "Calculator"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ferrite-calc"
+path = "src/main.rs"
+
+[dependencies]
+ferrite-ui = { path = "../ferrite-ui" }

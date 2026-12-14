@@ -28,6 +28,44 @@ pub enum Key {
     Escape,
     Up,
     Down,
+    Left,
+    Right,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    F2,
+    F5,
+    F11,
+    /// Ctrl plus a character (lowercase letters; also `+`, `-`, `0`, ...).
+    Ctrl(char),
+}
+
+/// Modifier keys held right now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mods {
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+}
+
+/// What another app (or this one) put on the clipboard, delivered after a
+/// paste (Ctrl+V or [`Ui::request_paste`]).
+#[derive(Clone, Debug, Default)]
+pub struct Pasted {
+    pub text: Option<String>,
+    /// `file://` URIs (from a file manager's copy).
+    pub uris: Vec<String>,
+    /// The files were cut, not copied (move them on paste).
+    pub cut: bool,
+}
+
+/// Something to put on the clipboard.
+#[derive(Clone, Debug)]
+pub enum Clip {
+    Text(String),
+    /// Files as absolute paths; `cut` marks a move.
+    Files { paths: Vec<std::path::PathBuf>, cut: bool },
 }
 
 /// Input gathered since the last frame.
@@ -46,6 +84,17 @@ pub struct Input {
     pub keys: Vec<Key>,
     /// Vertical scroll in pixels (positive = down).
     pub scroll: f32,
+    /// Horizontal scroll in pixels (positive = right).
+    pub scroll_x: f32,
+    pub mods: Mods,
+    /// Secondary (right) button went down this frame.
+    pub secondary: bool,
+    /// Middle button went down this frame.
+    pub middle: bool,
+    /// With `pressed`: 1 for a single click, 2 for a double click, 3 ...
+    pub clicks: u8,
+    /// Clipboard contents arrived (after a paste).
+    pub paste: Option<Pasted>,
 }
 
 impl Input {
@@ -56,6 +105,23 @@ impl Input {
             || !self.text.is_empty()
             || !self.keys.is_empty()
             || self.scroll != 0.0
+            || self.scroll_x != 0.0
+            || self.secondary
+            || self.middle
+            || self.paste.is_some()
+    }
+
+    /// Ctrl+`c` was pressed this frame.
+    pub fn ctrl(&self, c: char) -> bool {
+        self.keys.contains(&Key::Ctrl(c))
+    }
+
+    pub fn key(&self, k: Key) -> bool {
+        self.keys.contains(&k)
+    }
+
+    pub fn double_clicked(&self) -> bool {
+        self.pressed && self.clicks >= 2
     }
 
     /// Forget per-frame events, keep pointer position and button state.
@@ -65,6 +131,10 @@ impl Input {
         self.text.clear();
         self.keys.clear();
         self.scroll = 0.0;
+        self.scroll_x = 0.0;
+        self.secondary = false;
+        self.middle = false;
+        self.paste = None;
     }
 }
 
@@ -83,11 +153,23 @@ pub struct UiMemory {
     start: Option<Instant>,
     /// Height each group had last frame, so its background can be drawn
     /// before its rows.
-    group_heights: std::collections::HashMap<Id, f32>,
+    pub(crate) group_heights: std::collections::HashMap<Id, f32>,
+    /// Set by the app: put this on the clipboard (the backend takes it).
+    pub clipboard_out: Option<Clip>,
+    /// Set by the app: fetch the clipboard (arrives as `Input::paste`).
+    pub paste_request: bool,
+    /// Scroll offsets of scroll areas, by id.
+    pub(crate) scrolls: std::collections::HashMap<Id, f32>,
+    /// The open popup menu: its id and where it was opened.
+    pub(crate) menu: Option<(Id, (f32, f32))>,
+    /// An overlay (menu, dialog) was drawn last frame / is drawn this frame:
+    /// the content under it ignores the pointer.
+    pub(crate) overlay_prev: bool,
+    pub(crate) overlay_now: bool,
 }
 
 impl UiMemory {
-    fn seconds(&mut self) -> f32 {
+    pub(crate) fn seconds(&mut self) -> f32 {
         self.start
             .get_or_insert_with(Instant::now)
             .elapsed()
@@ -139,6 +221,8 @@ pub struct Ui<'a, 'p> {
     group: Option<GroupCtx>,
     /// Mixed into widget ids, so the same label can appear in two groups.
     salt: Id,
+    /// 0 for the window's content, 1 inside an overlay (menu, dialog).
+    pub(crate) layer: u8,
 }
 
 impl<'a, 'p> Ui<'a, 'p> {
@@ -152,6 +236,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         let area = Rect::new(0.0, 0.0, pix.width() as f32, pix.height() as f32);
         mem.prev_focus_order = std::mem::take(&mut mem.focus_order);
         mem.animating = false;
+        mem.overlay_prev = std::mem::take(&mut mem.overlay_now);
         // Tab / Shift-Tab move focus using last frame's order.
         let mut ui = Self {
             pix,
@@ -163,6 +248,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             cursor: area.y,
             group: None,
             salt: 0,
+            layer: 0,
         };
         for key in &ui.input.keys {
             match key {
@@ -171,7 +257,7 @@ impl<'a, 'p> Ui<'a, 'p> {
                 _ => {}
             }
         }
-        if ui.input.pressed {
+        if ui.input.pressed && !ui.mem.overlay_prev {
             // Clicking anywhere drops focus; a text field clicked this frame takes it back.
             ui.mem.focus = None;
         }
@@ -181,6 +267,10 @@ impl<'a, 'p> Ui<'a, 'p> {
     fn move_focus(&mut self, dir: i32) {
         let order = &self.mem.prev_focus_order;
         if order.is_empty() {
+            return;
+        }
+        // A widget outside the tab order (a text editor) keeps Tab for itself.
+        if self.mem.focus.is_some_and(|f| !order.contains(&f)) {
             return;
         }
         let next = match self
@@ -222,16 +312,19 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
 
     /// A widget's id from its key, unique within the current group.
-    fn wid(&self, key: &str) -> Id {
+    pub(crate) fn wid(&self, key: &str) -> Id {
         id(key) ^ self.salt.rotate_left(17)
     }
 
-    fn hovered(&self, r: Rect) -> bool {
+    pub(crate) fn hovered(&self, r: Rect) -> bool {
+        if self.blocked() {
+            return false;
+        }
         self.input.pointer.is_some_and(|p| r.contains(p))
     }
 
     /// Generic click behaviour: press inside, release inside.
-    fn interact(&mut self, wid: Id, r: Rect) -> (bool, bool) {
+    pub(crate) fn interact(&mut self, wid: Id, r: Rect) -> (bool, bool) {
         let hovered = self.hovered(r);
         if self.input.pressed && hovered {
             self.mem.active = Some(wid);
@@ -313,6 +406,13 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.draw_text(&s, x, r.y + (r.h - th) / 2.0, size, weight, color);
     }
 
+    /// One line of text centred in `r` both ways, cut to fit.
+    pub fn text_center(&mut self, text: &str, r: Rect, size: f32, weight: FontWeight, color: Color) {
+        let s = self.fit(text, r.w, size, weight);
+        let (tw, th) = self.measure(&s, size, weight);
+        self.draw_text(&s, r.x + (r.w - tw) / 2.0, r.y + (r.h - th) / 2.0, size, weight, color);
+    }
+
     /// A line icon filling the square `r`.
     pub fn glyph(&mut self, g: crate::glyphs::Glyph, r: Rect, color: Color) {
         crate::glyphs::draw(self.pix, g, r, color);
@@ -320,6 +420,11 @@ impl<'a, 'p> Ui<'a, 'p> {
 
     pub fn image(&mut self, img: &crate::icons::Image, r: Rect) {
         canvas::draw_image(self.pix, img, r);
+    }
+
+    /// Draw `img` into `dst` turned `turns` quarter turns clockwise, clipped to `clip`.
+    pub fn image_transformed(&mut self, img: &crate::icons::Image, dst: Rect, turns: u8, clip: Rect) {
+        canvas::draw_image_in(self.pix, img, dst, turns, clip);
     }
 
     /// Stand-in icon: a coloured rounded square with the name's first letter.
@@ -582,6 +687,16 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
 
     /// Click behaviour for a custom-drawn control at `r`: (hovered, clicked).
+    /// An overlay covers the content being drawn: it must ignore the pointer.
+    pub fn blocked(&self) -> bool {
+        self.layer == 0 && self.mem.overlay_prev
+    }
+
+    /// The pointer is over `r` (and nothing covers it).
+    pub fn is_hovered(&self, r: Rect) -> bool {
+        self.hovered(r)
+    }
+
     pub fn interact_at(&mut self, key: &str, r: Rect) -> (bool, bool) {
         self.interact(self.wid(key), r)
     }
@@ -887,6 +1002,10 @@ impl<'a, 'p> Ui<'a, 'p> {
                     value.push(ch);
                     changed = true;
                 }
+            }
+            if let Some(text) = self.input.paste.as_ref().and_then(|p| p.text.as_ref()) {
+                value.push_str(text.lines().next().unwrap_or(""));
+                changed = true;
             }
             for key in &self.input.keys {
                 if *key == Key::Backspace && value.pop().is_some() {
