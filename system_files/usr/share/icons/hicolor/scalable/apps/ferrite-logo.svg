@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><mask id="fe"><rect width="64" height="64" fill="#fff"/>
+    <g fill="#000"><rect x="13.54" y="18.15" width="5.77" height="27.69" rx="0.69"/><rect x="13.54" y="18.15" width="15.23" height="5.54" rx="0.69"/><rect x="13.54" y="30.38" width="12.46" height="5.08" rx="0.69"/></g>
+    <circle cx="40.54" cy="36.15" r="6.92" fill="none" stroke="#000" stroke-width="5.08"/>
+    <path d="M40.54,36.15 L52.54,36.15 L51.74,40.45 L49.46,44.18 Z" fill="#fff"/>
+    <g fill="#000"><path d="M33.62,33.62 L49.65,33.62 A9.46,9.46 0 0 1 49.65,38.69 L33.62,38.69 Z"/></g>
+  </mask></defs>
+  <polygon points="32.00,2.00 57.98,17.00 57.98,47.00 32.00,62.00 6.02,47.00 6.02,17.00" fill="#d9631e" mask="url(#fe)"/>
+</svg>

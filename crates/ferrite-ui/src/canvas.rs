@@ -504,13 +504,20 @@ pub fn stroke_polyline(pix: &mut PixmapMut, points: &[(f32, f32)], width: f32, c
     }
 }
 
-/// The Ferrite mark: a pointy-top hexagon with an "F" cut out of it.
-/// `size` is the hexagon's height; it is drawn centered at (cx, cy).
+/// The Ferrite mark: a pointy-top hexagon with "Fe" (iron) cut out of it.
+/// `size` is the hexagon's height; it is drawn centered at (cx, cy). The
+/// same geometry is in docs/brand/ferrite-logo.svg and the terminal logo.
 pub fn draw_logo(pix: &mut PixmapMut, cx: f32, cy: f32, size: f32, body: Color, mark: Color) {
+    use std::f32::consts::{FRAC_PI_2, FRAC_PI_3};
     let r = size / 2.0;
+    let fill = |pix: &mut PixmapMut, pb: PathBuilder, color: Color, rule: FillRule| {
+        if let Some(path) = pb.finish() {
+            pix.fill_path(&path, &paint(color), rule, tf(), None);
+        }
+    };
     let mut pb = PathBuilder::new();
     for i in 0..6 {
-        let a = std::f32::consts::FRAC_PI_3 * i as f32 - std::f32::consts::FRAC_PI_2;
+        let a = FRAC_PI_3 * i as f32 - FRAC_PI_2;
         let (x, y) = (cx + r * a.cos(), cy + r * a.sin());
         if i == 0 {
             pb.move_to(x, y);
@@ -519,28 +526,48 @@ pub fn draw_logo(pix: &mut PixmapMut, cx: f32, cy: f32, size: f32, body: Color, 
         }
     }
     pb.close();
-    if let Some(hex) = pb.finish() {
-        pix.fill_path(
-            &hex,
-            &paint(body),
-            FillRule::Winding,
-            tf(),
-            None,
-        );
-    }
-    // The F, on a grid relative to the hexagon height.
+    fill(pix, pb, body, FillRule::Winding);
+
+    // Grid: u is 1/13 of the hexagon's height, origin at its centre.
     let u = size / 13.0;
-    let left = cx - 2.4 * u;
-    let top = cy - 3.6 * u;
-    let stem = u * 1.25;
-    fill_rect(pix, Rect::new(left, top, stem, 7.2 * u), u * 0.15, mark);
-    fill_rect(pix, Rect::new(left, top, 5.2 * u, stem), u * 0.15, mark);
-    fill_rect(
-        pix,
-        Rect::new(left, top + 3.0 * u, 4.0 * u, stem),
-        u * 0.15,
-        mark,
-    );
+    let p = |x: f32, y: f32| (cx + x * u, cy + y * u);
+    // F
+    for (x, y, w, h) in [(-4.0, -3.0, 1.25, 6.0), (-4.0, -3.0, 3.3, 1.2), (-4.0, -0.35, 2.7, 1.1)] {
+        let (x, y) = p(x, y);
+        fill_rect(pix, Rect::new(x, y, w * u, h * u), u * 0.15, mark);
+    }
+    // e: a ring (centre ex, ey; centreline radius er; stroke es) with the
+    // lower right opened up to `end`, and its bar.
+    let (ex, ey, er, es, end) = (1.85f32, 0.9f32, 1.5f32, 1.1f32, 42f32.to_radians());
+    let (ecx, ecy) = p(ex, ey);
+    let mut pb = PathBuilder::new();
+    pb.push_circle(ecx, ecy, (er + es / 2.0) * u);
+    pb.push_circle(ecx, ecy, (er - es / 2.0) * u);
+    fill(pix, pb, mark, FillRule::EvenOdd);
+    let mut pb = PathBuilder::new();
+    let ro = (er + es) * u;
+    pb.move_to(ecx, ecy);
+    for i in 0..=8 {
+        let a = end * i as f32 / 8.0;
+        pb.line_to(ecx + ro * a.cos(), ecy + ro * a.sin());
+    }
+    pb.close();
+    fill(pix, pb, body, FillRule::Winding);
+    // The bar, its right end following the ring's outer edge.
+    let outer = er + es / 2.0;
+    let half = es / 2.0;
+    let mut pb = PathBuilder::new();
+    let (x0, y0) = p(ex - er, ey - half);
+    pb.move_to(x0, y0);
+    let a0 = (-half / outer).asin();
+    for i in 0..=8 {
+        let a = a0 + (-2.0 * a0) * i as f32 / 8.0;
+        pb.line_to(ecx + outer * u * a.cos(), ecy + outer * u * a.sin());
+    }
+    let (x1, y1) = p(ex - er, ey + half);
+    pb.line_to(x1, y1);
+    pb.close();
+    fill(pix, pb, mark, FillRule::Winding);
 }
 
 /// Draw `img` scaled into `r`.
