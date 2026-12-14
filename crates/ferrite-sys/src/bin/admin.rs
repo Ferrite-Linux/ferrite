@@ -26,6 +26,14 @@ fn die(msg: &str) -> ! {
     std::process::exit(1);
 }
 
+/// Whether /usr is writable now (a temporary overlay is on it).
+fn usr_writable() -> bool {
+    Command::new("test")
+        .args(["-w", "/usr"])
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
 /// A package name as dnf takes it, never an option.
 fn valid_package(p: &str) -> bool {
     !p.is_empty()
@@ -68,17 +76,24 @@ fn main() {
             if pkgs.is_empty() || !pkgs.iter().all(|p| valid_package(p)) {
                 die("name packages to change");
             }
-            let mut cmd = Command::new("/usr/bin/dnf5");
-            if verb == "live-install" {
-                cmd.args(["install", "--setopt=install_weak_deps=False"]);
-            } else {
-                cmd.arg("remove");
-            }
-            let ok = cmd
-                .args(["--transient", "-y", "--"])
-                .args(pkgs)
-                .status()
-                .is_ok_and(|s| s.success());
+            let dnf = |transient: bool| {
+                let mut cmd = Command::new("/usr/bin/dnf5");
+                if verb == "live-install" {
+                    cmd.args(["install", "--setopt=install_weak_deps=False"]);
+                } else {
+                    cmd.arg("remove");
+                }
+                if transient {
+                    cmd.arg("--transient");
+                }
+                cmd.args(["-y", "--"])
+                    .args(pkgs)
+                    .status()
+                    .is_ok_and(|s| s.success())
+            };
+            // /usr already writable (`bootc usr-overlay`): dnf refuses
+            // --transient there, and doesn't need it.
+            let ok = dnf(true) || (usr_writable() && dnf(false));
             std::process::exit(if ok { 0 } else { 1 });
         }
         Some("restrict") => {

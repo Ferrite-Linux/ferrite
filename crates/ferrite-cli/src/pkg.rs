@@ -243,7 +243,13 @@ fn live_change(verb: &str, pkgs: &[&str]) -> bool {
     }
     args.push("--");
     args.extend_from_slice(pkgs);
-    run_root(DNF5, &args) == 0
+    if run_root(DNF5, &args) == 0 {
+        return true;
+    }
+    // /usr already writable (`bootc usr-overlay`): dnf refuses --transient
+    // there, and doesn't need it.
+    args.retain(|a| *a != "--transient");
+    run_root("test", &["-w", "/usr"]) == 0 && run_root(DNF5, &args) == 0
 }
 
 /// Whether a new system image waits for the next boot.

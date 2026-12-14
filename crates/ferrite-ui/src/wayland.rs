@@ -237,6 +237,11 @@ pub fn run(app: Box<dyn App>, options: WindowOptions) -> Result<(), Box<dyn std:
             state.draw(&qh);
         }
     }
+    // Destroy the window now and tell the compositor, for programs that
+    // keep running after it (the polkit agent opens one per request).
+    drop(state);
+    drop(event_loop);
+    let _ = conn.flush();
     Ok(())
 }
 

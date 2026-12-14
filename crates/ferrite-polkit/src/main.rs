@@ -279,6 +279,10 @@ impl App for Dialog {
         }
         let field = Rect::new(body.x, y, body.w, 40.0);
         let mut pw = std::mem::take(&mut self.password);
+        // Typing goes straight into the field (also after a wrong password).
+        if !busy && ui.mem.focus.is_none() {
+            ui.mem.focus = Some(ferrite_ui::ui::id("pw"));
+        }
         let go = ui.password_entry("pw", field, &mut pw, busy);
         self.password = pw;
         y += 50.0;
