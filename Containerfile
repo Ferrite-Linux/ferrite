@@ -32,6 +32,8 @@ ARG FEDORA_VERSION
 LABEL org.opencontainers.image.title="Ferrite" \
       org.opencontainers.image.description="Ferrite OS - Fedora base, Rust userland on top" \
       org.opencontainers.image.version="0.2.0" \
+      org.opencontainers.image.source="https://github.com/Ferrite-Linux/ferrite" \
+      org.opencontainers.image.licenses="MIT OR Apache-2.0" \
       containers.bootc=1
 
 # Base CLI packages (keep this list small; Ferrite components come from Rust)
