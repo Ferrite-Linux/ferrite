@@ -296,3 +296,20 @@ and other tools rely on it). Ferrite's own version is `FERRITE_VERSION` and `PRE
 - [x] Workspaces, edge snapping, overview, quick settings, tray, calendar
 - [x] Sound, power, Bluetooth, printing, scanning, accounts, accessibility
 - [ ] X11/Wayland clipboard, tiling, polkit agent, touch gestures
+
+## Repositories
+
+- [Ferrite-Linux/ferrite](https://github.com/Ferrite-Linux/ferrite): this repository, the whole OS
+  (every crate, the image, the installer ISO). Changes are made here.
+- [Ferrite-Linux/ferrite-comp](https://github.com/Ferrite-Linux/ferrite-comp): the compositor
+  (`crates/ferrite-comp`, with its history), mirrored from here.
+- [Ferrite-Linux/ferrite-ui](https://github.com/Ferrite-Linux/ferrite-ui): the toolkit
+  (`crates/ferrite-ui`, with its history), mirrored from here.
+
+Installer ISOs are attached to the [releases](https://github.com/Ferrite-Linux/ferrite/releases).
+
+## License
+
+Ferrite's own code is licensed under either of [Apache License, Version 2.0](LICENSE-APACHE)
+or [MIT license](LICENSE-MIT), at your option.
+
