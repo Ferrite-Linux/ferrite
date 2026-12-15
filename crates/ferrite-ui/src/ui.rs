@@ -332,6 +332,12 @@ impl<'a, 'p> Ui<'a, 'p> {
 
     /// Generic click behaviour: press inside, release inside.
     pub(crate) fn interact(&mut self, wid: Id, r: Rect) -> (bool, bool) {
+        // Covered by a dialog: leave the press alone. A button in the
+        // dialog with the same label (so the same id, e.g. "Remove" on the
+        // page and in "Remove it?") would otherwise lose its click here.
+        if self.blocked() {
+            return (false, false);
+        }
         let hovered = self.hovered(r);
         if self.input.pressed && hovered {
             self.mem.active = Some(wid);

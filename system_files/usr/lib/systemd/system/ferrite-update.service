@@ -1,5 +1,5 @@
 [Unit]
-Description=Ferrite: download the latest system image (applied at the next restart)
+Description=Ferrite: download the latest system image (installed at the next restart)
 Documentation=https://github.com/Ferrite-Linux/ferrite
 ConditionPathExists=/run/ostree-booted
 Wants=network-online.target

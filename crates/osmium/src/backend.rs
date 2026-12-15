@@ -1,7 +1,11 @@
 //! Doing things: rpm-ostree for Fedora packages (layered on the image, so
-//! they survive updates), flatpak for Flathub apps, both as the signed-in
-//! user (polkit lets administrators at the computer do this without a
-//! password prompt; Ferrite has no polkit agent).
+//! they survive updates, and applied to the running system right away),
+//! flatpak for Flathub apps, both as the signed-in user (polkit lets
+//! administrators at the computer do this without a password prompt).
+//!
+//! System updates are only downloaded here; they are installed when the
+//! computer restarts (`ferrite restart`). A deployed update would stop
+//! packages from being applied live until then.
 
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader};
@@ -49,6 +53,8 @@ impl Job {
 
 pub enum Progress {
     Line(String),
+    /// How far along the job is (0..1), when that is known.
+    Fraction(f32),
     /// Finished: a message for people, whether a restart is needed, or an error.
     Done(Result<(String, bool), String>),
 }
@@ -87,7 +93,16 @@ fn run(tx: &Sender<Progress>, prog: &str, args: &[&str]) -> (bool, Vec<String>) 
             .trim()
             .to_string();
         if !s.is_empty() {
-            let _ = tx.send(Progress::Line(s.clone()));
+            if prog == "rpm-ostree"
+                && let Some((step, f)) = step(&s)
+            {
+                if !step.is_empty() {
+                    let _ = tx.send(Progress::Line(step));
+                }
+                let _ = tx.send(Progress::Fraction(f));
+            } else if prog != "rpm-ostree" {
+                let _ = tx.send(Progress::Line(s.clone()));
+            }
             tail.push(s);
             if tail.len() > 12 {
                 tail.remove(0);
@@ -98,6 +113,46 @@ fn run(tx: &Sender<Progress>, prog: &str, args: &[&str]) -> (bool, Vec<String>) 
     let errs = err_lines.join().unwrap_or_default();
     tail.extend(errs.into_iter().filter(|l| !l.trim().is_empty()));
     (ok, tail)
+}
+
+/// rpm-ostree prints a line as each step ends ("Writing rpmdb...done"):
+/// what it is doing now, in plain words, and how far along it is. An empty
+/// text keeps the one shown.
+fn step(line: &str) -> Option<(String, f32)> {
+    let l = line.trim();
+    if let Some(rest) = l.strip_prefix("Will download:") {
+        // "Will download: 9 packages (138.4 MB)"
+        let size = rest
+            .split_once('(')
+            .and_then(|(_, r)| r.split_once(')'))
+            .map(|(s, _)| s.trim().to_string());
+        return Some((
+            size.map_or("Downloading".into(), |s| format!("Downloading {s}")),
+            0.12,
+        ));
+    }
+    let table: &[(&str, &str, f32)] = &[
+        ("Checking out tree", "Looking up what's needed", 0.04),
+        ("Resolving dependencies", "", 0.1),
+        ("Downloading from", "", 0.3),
+        ("Importing packages", "Installing", 0.4),
+        (
+            "Writing rpmdb",
+            "Saving the system (this takes a moment)",
+            0.5,
+        ),
+        ("Writing OSTree commit", "Finishing", 0.85),
+        ("Staging deployment", "", 0.9),
+        ("Updating /usr", "", 0.97),
+        ("Successfully updated running", "Done", 1.0),
+        ("Receiving", "Downloading the update", 0.2),
+        ("Fetching", "Downloading the update", 0.2),
+        ("Pulling", "Downloading the update", 0.1),
+    ];
+    table
+        .iter()
+        .find(|(k, _, _)| l.starts_with(k))
+        .map(|(_, t, f)| (t.to_string(), *f))
 }
 
 /// The most useful line of a failure.
@@ -133,43 +188,25 @@ fn reason(lines: &[String]) -> String {
 pub fn perform(job: Job, tx: Sender<Progress>) {
     let result = match &job {
         Job::InstallRpm(name) => {
-            // Straight onto the running system when nothing else waits for
-            // a restart; otherwise kept for the next boot and added now
-            // with dnf (an update is staged).
-            let (ok, lines) = if update_waiting() {
-                (false, Vec::new())
-            } else {
-                run(
-                    &tx,
-                    "rpm-ostree",
-                    &[
-                        "install",
-                        "--idempotent",
-                        "--allow-inactive",
-                        "--apply-live",
-                        "-y",
-                        name,
-                    ],
-                )
-            };
-            if ok {
+            // Straight onto the running system. Only when a new image is
+            // already deployed (after `rpm-ostree upgrade` by hand) can the
+            // package wait for the restart.
+            let live = !update_waiting();
+            let mut args = vec!["install", "--idempotent", "--allow-inactive", "-y"];
+            if live {
+                args.push("--apply-live");
+            }
+            args.push(name);
+            let (ok, lines) = run(&tx, "rpm-ostree", &args);
+            if !ok {
+                Err(reason(&lines))
+            } else if live {
                 Ok((format!("{name} is installed."), false))
             } else {
-                let (ok, lines2) = run(
-                    &tx,
-                    "rpm-ostree",
-                    &["install", "--idempotent", "--allow-inactive", "-y", name],
-                );
-                if !ok {
-                    Err(reason(&[lines, lines2].concat()))
-                } else if live_change(&tx, "live-install", name) {
-                    Ok((format!("{name} is installed."), false))
-                } else {
-                    Ok((
-                        format!("{name} is installed. Restart to start using it."),
-                        true,
-                    ))
-                }
+                Ok((
+                    format!("{name} is installed. Restart to start using it."),
+                    true,
+                ))
             }
         }
         Job::RemoveRpm { name, layered } => {
@@ -181,7 +218,9 @@ pub fn perform(job: Job, tx: Sender<Progress>) {
             let (ok, lines) = run(&tx, "rpm-ostree", &args);
             if !ok {
                 Err(reason(&lines))
-            } else if live_change(&tx, "live-remove", name) {
+            } else if !update_waiting()
+                && run(&tx, "pkexec", &["/usr/libexec/ferrite-admin", "apply-live"]).0
+            {
                 Ok((format!("{name} is removed."), false))
             } else {
                 Ok((format!("{name} will be gone after a restart."), true))
@@ -291,11 +330,12 @@ pub fn perform(job: Job, tx: Sender<Progress>) {
         }
         Job::Update => {
             let mut restart = false;
-            let (ok, lines) = run(&tx, "rpm-ostree", &["upgrade"]);
+            // Downloaded only: installed at the next restart.
+            let (ok, lines) = run(&tx, "rpm-ostree", &["upgrade", "--download-only"]);
             let no_update = lines
                 .iter()
                 .any(|l| l.contains("No upgrade available") || l.contains("No updates available"));
-            if ok && !no_update {
+            if ok && !no_update && restart_waits() {
                 restart = true;
             }
             let flat_ok = if has_flatpak() {
@@ -308,20 +348,16 @@ pub fn perform(job: Job, tx: Sender<Progress>) {
             } else if !flat_ok {
                 Err("Some apps couldn't be updated.".into())
             } else if restart {
-                Ok(("The update is ready. Restart to finish.".into(), true))
+                Ok((
+                    "The update is downloaded. It's installed when you restart.".into(),
+                    true,
+                ))
             } else {
                 Ok(("Everything is up to date.".into(), false))
             }
         }
     };
     let _ = tx.send(Progress::Done(result));
-}
-
-/// Apply a package change (already kept for the next boot) to the running
-/// system: `ferrite-admin live-install|live-remove`, which polkit lets
-/// administrators run.
-fn live_change(tx: &Sender<Progress>, verb: &str, name: &str) -> bool {
-    run(tx, "pkexec", &["/usr/libexec/ferrite-admin", verb, name]).0
 }
 
 /// The base image a deployment is built on (without layered packages).
@@ -342,14 +378,44 @@ fn image_waits(deps: &[serde_json::Value]) -> bool {
     first["booted"].as_bool() != Some(true) && base(first) != base(booted)
 }
 
-fn update_waiting() -> bool {
+/// An update downloaded and not yet deployed (`rpm-ostree upgrade
+/// --download-only`): rpm-ostree remembers it as the cached update.
+fn update_downloaded(v: &serde_json::Value) -> bool {
+    let Some(cached) = v.get("cached-update").filter(|c| c.is_object()) else {
+        return false;
+    };
+    let deps = v["deployments"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    match cached["checksum"].as_str() {
+        Some(c) => !deps.iter().any(|d| base(d) == Some(c)),
+        None => true,
+    }
+}
+
+fn status_json() -> Option<serde_json::Value> {
     Command::new("rpm-ostree")
         .args(["status", "--json"])
         .output()
         .ok()
-        .and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok())
+        .and_then(|o| serde_json::from_slice(&o.stdout).ok())
+}
+
+/// A new image is deployed for the next boot: package changes can't be
+/// applied live until the restart.
+fn update_waiting() -> bool {
+    status_json()
         .and_then(|v| v["deployments"].as_array().map(|d| image_waits(d)))
         .unwrap_or(false)
+}
+
+/// A restart brings an update (deployed, or downloaded and installed by
+/// `ferrite restart`).
+fn restart_waits() -> bool {
+    status_json().is_some_and(|v| {
+        update_downloaded(&v) || v["deployments"].as_array().is_some_and(|d| image_waits(d))
+    })
 }
 
 pub fn has_flatpak() -> bool {
@@ -381,7 +447,7 @@ pub struct State {
     /// Image packages hidden from the next boot.
     pub hidden: HashSet<String>,
     pub flatpaks: HashSet<String>,
-    /// A new deployment is waiting for a restart.
+    /// An update waits for a restart.
     pub restart_pending: bool,
     pub image: String,
     pub version: String,
@@ -416,7 +482,7 @@ pub fn state() -> State {
         s.layered = list("requested-packages");
         s.layered.extend(list("requested-local-packages"));
         s.hidden = list("requested-base-removals");
-        s.restart_pending = image_waits(deps);
+        s.restart_pending = image_waits(deps) || update_downloaded(&v);
         let booted = deps
             .iter()
             .find(|d| d["booted"].as_bool() == Some(true))

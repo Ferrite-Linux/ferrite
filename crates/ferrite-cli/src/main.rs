@@ -21,11 +21,17 @@ enum Cmd {
     Info,
     /// Show the booted, staged and rollback images
     Status,
-    /// Download and stage the latest Ferrite image (applies on reboot)
+    /// Download the latest Ferrite image; it is installed at the next restart
     Update {
-        /// Reboot right away if an update was staged
+        /// Install it and restart right away
         #[arg(long)]
         apply: bool,
+    },
+    /// Restart (or shut down), installing a downloaded update first
+    Restart {
+        /// Shut down instead of restarting
+        #[arg(long)]
+        shutdown: bool,
     },
     /// Go back to the previous image on next boot
     Rollback,
@@ -46,7 +52,7 @@ enum Cmd {
     /// Create the account the installer staged (run once by ferrite-firstboot.service)
     #[command(hide = true)]
     Firstboot,
-    /// Download and stage an update without restarting, and tell the desktop
+    /// Download an update without installing it, and tell the desktop
     /// (run by ferrite-update.timer)
     #[command(hide = true)]
     AutoUpdate,
@@ -67,9 +73,10 @@ fn main() -> ExitCode {
         Cmd::Status => bootc(&["status"]),
         Cmd::Update { apply } => {
             let code = pkg::update(apply);
-            pkg::mark_staged();
+            pkg::mark_ready();
             code
         }
+        Cmd::Restart { shutdown } => pkg::restart(shutdown),
         Cmd::AutoUpdate => pkg::auto_update(),
         Cmd::Install { packages } => pkg::install(
             &packages.iter().map(String::as_str).collect::<Vec<_>>(),

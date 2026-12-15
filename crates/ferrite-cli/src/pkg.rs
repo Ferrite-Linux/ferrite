@@ -63,35 +63,22 @@ pub fn install(pkgs: &[&str], yes: bool) -> ExitCode {
         "Ferrite's system is read-only: adding {} as a layer (kept across reboots and updates).",
         pkgs.join(", ")
     );
-    let mut args = vec![
-        "install",
-        "--idempotent",
-        "--allow-inactive",
-        "--apply-live",
-    ];
+    let mut args = vec!["install", "--idempotent", "--allow-inactive"];
     if yes {
         args.push("--assumeyes");
     }
-    args.extend_from_slice(pkgs);
-    // With an update waiting, rpm-ostree can't change the running system
-    // (the next boot has a different base): keep the package for the next
-    // boot, and put it on the running system with dnf.
-    if !update_waiting() && run_root("rpm-ostree", &args) == 0 {
-        println!("Installed: {} (ready to use now).", pkgs.join(", "));
-        return ExitCode::SUCCESS;
+    // Straight onto the running system, unless a new image already waits
+    // for the next boot (only after `rpm-ostree upgrade`: Ferrite's own
+    // updates are prepared at restart, so this is rare).
+    let live = staged_update().is_none();
+    if live {
+        args.push("--apply-live");
     }
-    let staged = run_root(
-        "rpm-ostree",
-        &[
-            &["install", "--idempotent", "--allow-inactive", "--assumeyes"][..],
-            pkgs,
-        ]
-        .concat(),
-    );
-    if staged != 0 {
+    args.extend_from_slice(pkgs);
+    if rpm_ostree(&args) != 0 {
         return ExitCode::FAILURE;
     }
-    if live_change("install", pkgs) {
+    if live {
         println!("Installed: {} (ready to use now).", pkgs.join(", "));
     } else {
         println!("Installed: {}. Restart to start using it.", pkgs.join(", "));
@@ -109,19 +96,19 @@ pub fn remove(pkgs: &[&str]) -> ExitCode {
         pkgs.iter().partition(|p| layered.iter().any(|l| l == *p));
     let mut ok = true;
     if !ours.is_empty() {
-        ok &= run_root("rpm-ostree", &[&["uninstall"][..], &ours].concat()) == 0;
+        ok &= rpm_ostree(&[&["uninstall"][..], &ours].concat()) == 0;
     }
     if !base.is_empty() {
         println!(
-            "{} came with Ferrite itself: hiding it from the next boot (`ferrite reset` undoes this).",
+            "{} came with Ferrite itself: hiding it (`ferrite reset` undoes this).",
             base.join(", ")
         );
-        ok &= run_root("rpm-ostree", &[&["override", "remove"][..], &base].concat()) == 0;
+        ok &= rpm_ostree(&[&["override", "remove"][..], &base].concat()) == 0;
     }
     if !ok {
         return ExitCode::FAILURE;
     }
-    if live_change("remove", pkgs) {
+    if staged_update().is_none() && apply_live() {
         println!("Removed.");
     } else {
         println!("Removed after the next restart.");
@@ -161,69 +148,74 @@ fn removed_base_packages() -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn has_local_changes() -> bool {
-    default_deployment().is_some_and(|d| {
-        !list_field(
-            &d,
-            &[
-                "requested-packages",
-                "requested-local-packages",
-                "requested-base-removals",
-                "requested-base-local-replacements",
-            ],
-        )
-        .is_empty()
-    })
+/// System update: download the newest image (and the packages layered on
+/// it) without installing it. It is installed when the computer restarts
+/// (`ferrite restart`), so until then packages can still be added to the
+/// running system. `apply`: restart into it now.
+pub fn update(apply: bool) -> ExitCode {
+    let code = rpm_ostree(&["upgrade", "--download-only"]);
+    if code != 0 && code != 77 {
+        return ExitCode::from(code.clamp(1, 255) as u8);
+    }
+    match pending_update() {
+        Some(v) if apply => {
+            println!("Installing Ferrite {v} and restarting…");
+            restart(false)
+        }
+        Some(v) => {
+            println!(
+                "Ferrite {v} is downloaded. It's installed when you restart (`ferrite restart`)."
+            );
+            ExitCode::SUCCESS
+        }
+        None => {
+            println!("Ferrite is up to date.");
+            ExitCode::SUCCESS
+        }
+    }
 }
 
-/// System update. bootc can't upgrade a deployment that has layered packages,
-/// rpm-ostree can (and re-applies the layers on the new image).
-pub fn update(apply: bool) -> ExitCode {
-    let code = if has_local_changes() {
-        let mut args = vec!["upgrade"];
-        if apply {
-            args.push("--reboot");
+/// Restart (or shut down), installing a downloaded update first. If that
+/// fails, the computer restarts anyway, on the current version.
+pub fn restart(poweroff: bool) -> ExitCode {
+    if downloaded_update().is_some() {
+        println!("Installing the update…");
+        if rpm_ostree(&["upgrade", "--cache-only"]) != 0 {
+            eprintln!("ferrite: the update couldn't be installed; restarting without it.");
         }
-        run_root("rpm-ostree", &args)
-    } else {
-        let mut args = vec!["upgrade"];
-        if apply {
-            args.push("--apply");
-        }
-        run_root("bootc", &args)
-    };
+    }
+    let verb = if poweroff { "poweroff" } else { "reboot" };
+    let code = Command::new("systemctl")
+        .arg(verb)
+        .status()
+        .map(|s| s.code().unwrap_or(1))
+        .unwrap_or(1);
     if code == 0 {
         ExitCode::SUCCESS
     } else {
-        ExitCode::from(code.clamp(1, 255) as u8)
+        ExitCode::FAILURE
     }
 }
 
-/// Where the desktop looks for a staged update: the new version's name, or
-/// "new" if the image has none. In /run, so it's gone after the restart that
-/// starts the update.
+/// Where the desktop looks for an update waiting for a restart: the new
+/// version's name, or "new" if the image has none. In /run, so it's gone
+/// after the restart that installs it.
 pub const UPDATE_READY: &str = "/run/ferrite/update-ready";
 
-/// The automatic update: download and stage the newest image (never
+/// The automatic update: download the newest image (never install or
 /// restart), then leave word for the desktop.
 pub fn auto_update() -> ExitCode {
     let code = update(false);
-    mark_staged();
+    mark_ready();
     code
 }
 
-/// Write [`UPDATE_READY`] if an update is staged, remove it if not.
-pub fn mark_staged() {
+/// Write [`UPDATE_READY`] if an update waits for a restart, remove it if not.
+pub fn mark_ready() {
     if !crate::is_root() {
         return;
     }
-    let staged = Command::new("rpm-ostree")
-        .args(["status", "--json"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| staged_version(&String::from_utf8_lossy(&o.stdout)));
-    match staged {
+    match pending_update() {
         Some(v) => {
             let _ = std::fs::create_dir_all("/run/ferrite");
             let _ = std::fs::write(UPDATE_READY, format!("{v}\n"));
@@ -234,32 +226,30 @@ pub fn mark_staged() {
     }
 }
 
-/// Make an install or removal (already kept for the next boot) on the
-/// running system too, with dnf in a throwaway layer over /usr.
-fn live_change(verb: &str, pkgs: &[&str]) -> bool {
-    let mut args = vec![verb, "--transient", "-y"];
-    if verb == "install" {
-        args.push("--setopt=install_weak_deps=False");
-    }
-    args.push("--");
-    args.extend_from_slice(pkgs);
-    if run_root(DNF5, &args) == 0 {
-        return true;
-    }
-    // /usr already writable (`bootc usr-overlay`): dnf refuses --transient
-    // there, and doesn't need it.
-    args.retain(|a| *a != "--transient");
-    run_root("test", &["-w", "/usr"]) == 0 && run_root(DNF5, &args) == 0
-}
-
-/// Whether a new system image waits for the next boot.
-fn update_waiting() -> bool {
+/// `rpm-ostree status --json`.
+fn status_json() -> Option<String> {
     Command::new("rpm-ostree")
         .args(["status", "--json"])
         .output()
         .ok()
-        .and_then(|o| staged_version(&String::from_utf8_lossy(&o.stdout)))
-        .is_some()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+/// A new image already deployed for the next boot.
+fn staged_update() -> Option<String> {
+    staged_version(&status_json()?)
+}
+
+/// A new image downloaded but not yet installed.
+fn downloaded_update() -> Option<String> {
+    downloaded_version(&status_json()?)
+}
+
+/// An update that the next (`ferrite restart`) restart brings.
+pub fn pending_update() -> Option<String> {
+    let j = status_json()?;
+    staged_version(&j).or_else(|| downloaded_version(&j))
 }
 
 /// The base image a deployment is built on (without layered packages).
@@ -288,9 +278,28 @@ fn staged_version(json: &str) -> Option<String> {
     )
 }
 
+/// The version of an image `rpm-ostree upgrade --download-only` fetched and
+/// that isn't deployed yet.
+fn downloaded_version(json: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let cached = v.get("cached-update").filter(|c| c.is_object())?;
+    let deps = v["deployments"].as_array()?;
+    let checksum = cached["checksum"].as_str();
+    if checksum.is_some() && deps.iter().any(|d| base(d) == checksum) {
+        return None;
+    }
+    Some(
+        cached["version"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("new")
+            .to_string(),
+    )
+}
+
 /// Drop all layered packages and removals: back to the plain Ferrite image.
 pub fn reset() -> ExitCode {
-    if run_root("rpm-ostree", &["reset"]) == 0 {
+    if rpm_ostree(&["reset"]) == 0 {
         println!("Back to the plain Ferrite image after the next restart.");
         ExitCode::SUCCESS
     } else {
@@ -313,19 +322,29 @@ pub fn list() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Run as root (through sudo when needed); returns the exit code.
-pub fn run_root(prog: &str, args: &[&str]) -> i32 {
+/// Put the next deployment on the running system (after a removal). Only
+/// root may; ferrite-admin does it, and polkit lets administrators run it.
+fn apply_live() -> bool {
     let mut cmd = if crate::is_root() {
-        Command::new(prog)
+        let mut c = Command::new("rpm-ostree");
+        c.args(["apply-live", "--allow-replacement"]);
+        c
     } else {
-        let mut c = Command::new("sudo");
-        c.arg(prog);
+        let mut c = Command::new("pkexec");
+        c.args(["/usr/libexec/ferrite-admin", "apply-live"]);
         c
     };
-    match cmd.args(args).status() {
+    cmd.status().is_ok_and(|s| s.success())
+}
+
+/// Run rpm-ostree as we are: its daemon asks polkit, which lets
+/// administrators at the computer change packages (and shows ferrite-polkit's
+/// password dialog for anyone else). Returns the exit code.
+fn rpm_ostree(args: &[&str]) -> i32 {
+    match Command::new("rpm-ostree").args(args).status() {
         Ok(s) => s.code().unwrap_or(1),
         Err(e) => {
-            eprintln!("ferrite: failed to run {prog}: {e}");
+            eprintln!("ferrite: failed to run rpm-ostree: {e}");
             1
         }
     }
@@ -350,5 +369,18 @@ mod tests {
             super::staged_version(r#"{"deployments":[{"booted":true}]}"#),
             None
         );
+    }
+
+    #[test]
+    fn downloaded() {
+        // Downloaded, not deployed.
+        let j = r#"{"cached-update":{"version":"0.3.2","checksum":"n"},"deployments":[{"booted":true,"checksum":"a"}]}"#;
+        assert_eq!(super::downloaded_version(j).as_deref(), Some("0.3.2"));
+        // Already deployed (staged): not "downloaded" any more.
+        let j = r#"{"cached-update":{"version":"0.3.2","checksum":"n"},"deployments":[{"staged":true,"checksum":"x","base-checksum":"n"},{"booted":true,"checksum":"a"}]}"#;
+        assert_eq!(super::downloaded_version(j), None);
+        // Nothing found by the last check.
+        let j = r#"{"cached-update":null,"deployments":[{"booted":true,"checksum":"a"}]}"#;
+        assert_eq!(super::downloaded_version(j), None);
     }
 }

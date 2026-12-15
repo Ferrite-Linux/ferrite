@@ -30,8 +30,8 @@ polkit.addRule(function(action, subject) {
         id == "org.freedesktop.accounts.change-own-password") {
         return polkit.Result.YES;
     }
-    // The root helper: parental controls, and Osmium applying package
-    // changes to the running system.
+    // The root helper: parental controls, and putting a package removal
+    // on the running system.
     if (id == "org.freedesktop.policykit.exec" &&
         action.lookup("program") == "/usr/libexec/ferrite-admin") {
         return polkit.Result.YES;

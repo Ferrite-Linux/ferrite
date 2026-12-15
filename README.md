@@ -16,8 +16,9 @@ from `quay.io/fedora/fedora-bootc`. That means:
 - the OS is defined in one `Containerfile`, built like any container image,
 - the same file builds both architectures,
 - installed systems update atomically from the registry and can roll back: every few hours
-  `ferrite-update.timer` downloads a new image in the background, and the desktop offers to
-  restart into it (it never restarts on its own; `ferrite update` does the same by hand),
+  `ferrite-update.timer` downloads a new image in the background, and it is installed when
+  you restart or shut down from the desktop (`ferrite restart`); it never restarts on its own,
+  and `ferrite update` downloads by hand,
 - [bootc-image-builder](https://github.com/osbuild/bootc-image-builder) turns the image
   into a qcow2 or raw disk; `iso/build-live-iso.sh` makes the installer ISO.
 
@@ -240,16 +241,18 @@ Ferrite's system (`/usr`) is a read-only image, so a plain `dnf install` can't
 write to it. On Ferrite, `dnf` is a link to `ferrite`, which turns
 `dnf install` / `dnf remove` into layered packages (rpm-ostree): they are added
 on top of the image, kept across reboots and system updates, and applied to the
-running system right away: no restart needed. (When a system update is already
-waiting for a restart, the package is kept for the next boot by rpm-ostree and added
-to the running system with `dnf --transient`.) Only system updates need a restart.
+running system right away (`rpm-ostree install --apply-live`): no restart needed.
+Only system updates need one. That is why updates are only *downloaded* in the
+background and installed at the restart: once a new image is deployed, rpm-ostree
+can't change the running system until you boot it. Firefox comes with Ferrite.
 
 ```sh
 sudo dnf install w3m        # same as: ferrite install w3m
 ferrite packages            # what you added
 sudo dnf remove w3m
 ferrite reset               # drop every change: back to the plain image
-ferrite update              # system update; layered packages are re-applied
+ferrite update              # download the system update; layered packages come along
+ferrite restart             # install a downloaded update and restart (--shutdown)
 dnf search / info / ...     # passed straight to dnf5
 dnf install --transient X   # dnf5's own temporary overlay, gone after reboot
 ```
@@ -318,6 +321,8 @@ and other tools rely on it). Ferrite's own version is `FERRITE_VERSION` and `PRE
   X11/Wayland clipboard; quarter tiling; package changes without a restart
 - [x] 0.3.1: graphical boot splash on every machine; GNOME/Flatpak apps follow
   Ferrite's light/dark style and accent (`ferrite-portal`)
+- [x] 0.3.2: Firefox included; app installs in one step with real progress;
+  updates download in the background and install at restart
 - [ ] Touch gestures, GRUB theme
 
 ## Repositories

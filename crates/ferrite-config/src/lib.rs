@@ -169,6 +169,7 @@ impl Default for Launcher {
     fn default() -> Self {
         Self {
             favorites: [
+                "org.mozilla.firefox",
                 "ferrite-files",
                 "ferrite-text",
                 "osmium",

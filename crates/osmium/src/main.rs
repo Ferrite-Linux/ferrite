@@ -66,6 +66,8 @@ struct Running {
     job: Job,
     rx: Receiver<Progress>,
     line: String,
+    /// How far along, when the job says.
+    fraction: Option<f32>,
     started: Instant,
 }
 
@@ -87,6 +89,8 @@ struct Osmium {
     confirm_remove: Option<Job>,
     message: Option<(String, bool, Instant)>,
     demo: bool,
+    /// `ferrite restart` is installing the update; the computer restarts next.
+    restarting: bool,
 }
 
 impl Osmium {
@@ -114,6 +118,7 @@ impl Osmium {
             confirm_remove: None,
             message: None,
             demo: false,
+            restarting: false,
         };
         o.refresh_state();
         o
@@ -167,6 +172,7 @@ impl Osmium {
             job,
             rx,
             line: String::new(),
+            fraction: None,
             started: Instant::now(),
         });
     }
@@ -315,6 +321,7 @@ impl App for Osmium {
             while let Ok(p) = run.rx.try_recv() {
                 match p {
                     Progress::Line(l) => run.line = l,
+                    Progress::Fraction(f) => run.fraction = Some(f),
                     Progress::Done(r) => finished = Some((run.job.clone(), r)),
                 }
                 redraw = true;
@@ -539,13 +546,21 @@ impl App for Osmium {
                     6.0,
                 );
                 ui.fill(bar, 3.0, t.surface_active);
-                let p = (run.started.elapsed().as_secs_f32() * 0.6).fract();
-                let seg = Rect::new(
-                    bar.x + (bar.w - 60.0) * (0.5 - 0.5 * (p * std::f32::consts::TAU).cos()),
-                    bar.y,
-                    60.0,
-                    bar.h,
-                );
+                let seg = match run.fraction {
+                    Some(f) => {
+                        Rect::new(bar.x, bar.y, (bar.w * f.clamp(0.04, 1.0)).max(6.0), bar.h)
+                    }
+                    None => {
+                        let p = (run.started.elapsed().as_secs_f32() * 0.6).fract();
+                        Rect::new(
+                            bar.x
+                                + (bar.w - 60.0) * (0.5 - 0.5 * (p * std::f32::consts::TAU).cos()),
+                            bar.y,
+                            60.0,
+                            bar.h,
+                        )
+                    }
+                };
                 ui.fill(seg, 3.0, t.accent);
                 if !self.queue.is_empty() {
                     let q = format!("{} more waiting", self.queue.len());
@@ -562,7 +577,11 @@ impl App for Osmium {
                 ui.mem.animating = true;
             } else {
                 ui.draw_text(
-                    "An update is ready. Restart to start using it.",
+                    if self.restarting {
+                        "Installing the update. The computer restarts when it's done…"
+                    } else {
+                        "An update is downloaded. Restart to install it."
+                    },
                     r.x + space::L,
                     r.y + 16.0,
                     text::BODY,
@@ -579,9 +598,12 @@ impl App for Osmium {
                         size::CONTROL_S,
                     ),
                     ButtonKind::Primary,
-                    true,
+                    !self.restarting,
                 ) {
-                    let _ = ferrite_desktop::apps::spawn_detached("systemctl", &["reboot".into()]);
+                    // Installs the downloaded update, then restarts.
+                    self.restarting =
+                        ferrite_desktop::apps::spawn_detached("ferrite", &["restart".into()])
+                            .is_ok();
                 }
             }
         }
@@ -1381,7 +1403,7 @@ impl Osmium {
         let x = r.x + pad;
         let iw = (r.w - 2.0 * pad).min(760.0);
         let mut y = r.y + pad;
-        self.heading(ui, x, y, "Updates", "Ferrite updates as one piece: the new system is prepared in the background and starts on the next restart.");
+        self.heading(ui, x, y, "Updates", "Ferrite updates as one piece: the new system downloads in the background and is installed when you restart.");
         y += 76.0;
         let card = Rect::new(x, y, iw, 150.0);
         ui.fill(card, radius::L, t.surface);
@@ -1427,7 +1449,7 @@ impl Osmium {
             )
         } else if self.state.restart_pending {
             (
-                "An update is ready. Restart to finish.".to_string(),
+                "An update is downloaded. Restart to install it.".to_string(),
                 t.accent,
             )
         } else {
@@ -1591,7 +1613,8 @@ fn demo() -> Osmium {
     o.running = Some(Running {
         job: Job::InstallRpm("inkscape".into()),
         rx: channel().1,
-        line: "Downloading 14 packages (38.2 MB)".into(),
+        line: "Downloading 38.2 MB".into(),
+        fraction: Some(0.3),
         started: Instant::now(),
     });
     o
