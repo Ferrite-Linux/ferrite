@@ -223,7 +223,9 @@ into a corner).
 wallpapers) and the accent colour. Besides the accent, the desktop uses a small
 palette of mineral hues (`Hue` in `ferrite-ui`) for app icons, folders, quick
 settings and Settings' sidebar, so the accent stays the one strong colour without
-being the only one.
+being the only one. GNOME (GTK4/libadwaita) and Flatpak apps follow the style and
+accent too, and switch live when you change it: `ferrite-portal` answers their
+`org.freedesktop.appearance` settings through xdg-desktop-portal.
 
 Not there yet: touchscreen and tablet gestures. The screen reader is a
 simple one built into the desktop (speech-dispatcher): it reads notifications and the
@@ -314,6 +316,8 @@ and other tools rely on it). Ferrite's own version is `FERRITE_VERSION` and `PRE
 - [x] Sound, power, Bluetooth, printing, scanning, accounts, accessibility
 - [x] 0.3: light style, palette, wallpapers, icons, animations; polkit agent;
   X11/Wayland clipboard; quarter tiling; package changes without a restart
+- [x] 0.3.1: graphical boot splash on every machine; GNOME/Flatpak apps follow
+  Ferrite's light/dark style and accent (`ferrite-portal`)
 - [ ] Touch gestures, GRUB theme
 
 ## Repositories

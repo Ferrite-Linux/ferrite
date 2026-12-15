@@ -31,8 +31,8 @@ ARG FEDORA_VERSION
 
 LABEL org.opencontainers.image.title="Ferrite" \
       org.opencontainers.image.description="Ferrite OS - Fedora base, Rust userland on top" \
-      org.opencontainers.image.version="0.3.0" \
-      version="0.3.0" \
+      org.opencontainers.image.version="0.3.1" \
+      version="0.3.1" \
       org.opencontainers.image.source="https://github.com/Ferrite-Linux/ferrite" \
       org.opencontainers.image.licenses="MIT OR Apache-2.0" \
       containers.bootc=1
@@ -77,7 +77,7 @@ RUN dnf -y install --setopt=install_weak_deps=False \
         speech-dispatcher speech-dispatcher-espeak-ng espeak-ng \
         flatpak appstream-data mpv-libs \
         plymouth plymouth-theme-spinner \
-        xdg-desktop-portal xdg-desktop-portal-gtk \
+        xdg-desktop-portal xdg-desktop-portal-gtk libglvnd-gles \
     && dnf clean all \
     && rm -rf /var/cache/libdnf5 /var/lib/dnf /var/log/dnf5.log /var/cache/ldconfig /run/dnf
 
@@ -124,6 +124,7 @@ RUN . /usr/lib/os-release && test "$ID" = ferrite && test "$VERSION_ID" = "${FED
  && ferrite-settings --help | grep -q pages \
  && test -x /usr/libexec/ferrite-admin && test -x /usr/bin/osmium && test -x /usr/bin/ferrite-scan \
  && test -x /usr/bin/ferrite-polkit && test -x /usr/libexec/ferrite-portal \
+ && test -e /usr/lib/systemd/user/ferrite-session.target && ls /usr/lib*/libGLESv2.so.2 \
  && for d in /usr/share/applications/ferrite-*.desktop /usr/share/applications/osmium.desktop; do \
         test -x "/usr/bin/$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "$d")" || { echo "missing for $d"; exit 1; }; done \
  && test -x /usr/bin/Xwayland \

@@ -1,0 +1,9 @@
+# Started by ferrite-comp once the desktop is up, stopped when it exits.
+# graphical-session.target cannot be started by hand; binding to it is how a
+# desktop brings up services such as xdg-desktop-portal (which requires it).
+[Unit]
+Description=Ferrite desktop session
+Documentation=https://github.com/Ferrite-Linux/ferrite
+BindsTo=graphical-session.target
+Wants=graphical-session-pre.target
+After=graphical-session-pre.target
