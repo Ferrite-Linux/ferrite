@@ -379,8 +379,12 @@ fn image_waits(deps: &[serde_json::Value]) -> bool {
 }
 
 /// An update downloaded and not yet deployed (`rpm-ostree upgrade
-/// --download-only`): rpm-ostree remembers it as the cached update.
+/// --download-only`): a newer image in the repo, or rpm-ostree's cached
+/// update for an ostree remote.
 fn update_downloaded(v: &serde_json::Value) -> bool {
+    if crate::image_update::downloaded(v).is_some() {
+        return true;
+    }
     let Some(cached) = v.get("cached-update").filter(|c| c.is_object()) else {
         return false;
     };

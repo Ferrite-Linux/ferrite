@@ -148,6 +148,8 @@ pub struct UiMemory {
     active: Option<Id>,
     /// Widget with keyboard focus.
     pub focus: Option<Id>,
+    /// Text field whose whole value is selected (Ctrl+A).
+    selected_all: Option<Id>,
     /// What focusable widgets are called, for the screen reader.
     pub labels: std::collections::HashMap<Id, String>,
     /// Focusable widgets in this frame's order, for Tab.
@@ -1063,8 +1065,45 @@ impl<'a, 'p> Ui<'a, 'p> {
             self.mem.focus = Some(wid);
         }
         let focused = self.mem.focus == Some(wid);
+        if !focused && self.mem.selected_all == Some(wid) {
+            self.mem.selected_all = None;
+        }
         let mut changed = false;
         if focused {
+            if self.input.keys.contains(&Key::Ctrl('a')) {
+                self.mem.selected_all = Some(wid);
+            }
+            let all = self.mem.selected_all == Some(wid) && !value.is_empty();
+            if all
+                && !secret
+                && self
+                    .input
+                    .keys
+                    .iter()
+                    .any(|k| matches!(k, Key::Ctrl('c') | Key::Ctrl('x')))
+            {
+                self.mem.clipboard_out = Some(Clip::Text(value.clone()));
+            }
+            let typed = self.input.text.chars().any(|c| !c.is_control())
+                || self.input.paste.as_ref().is_some_and(|p| p.text.is_some());
+            let erase = self
+                .input
+                .keys
+                .iter()
+                .any(|k| matches!(k, Key::Backspace | Key::Delete | Key::Ctrl('x')));
+            if all && (typed || erase) {
+                value.clear();
+                changed = true;
+                self.mem.selected_all = None;
+            } else if self.input.keys.iter().any(|k| {
+                matches!(
+                    k,
+                    Key::Left | Key::Right | Key::Home | Key::End | Key::Escape
+                )
+            }) {
+                self.mem.selected_all = None;
+            }
+            let skip_backspace = all && erase;
             for ch in self.input.text.chars() {
                 if !ch.is_control() {
                     value.push(ch);
@@ -1075,12 +1114,15 @@ impl<'a, 'p> Ui<'a, 'p> {
                 value.push_str(text.lines().next().unwrap_or(""));
                 changed = true;
             }
-            for key in &self.input.keys {
-                if *key == Key::Backspace && value.pop().is_some() {
-                    changed = true;
+            if !skip_backspace {
+                for key in &self.input.keys {
+                    if *key == Key::Backspace && value.pop().is_some() {
+                        changed = true;
+                    }
                 }
             }
         }
+        let all_shown = focused && self.mem.selected_all == Some(wid) && !value.is_empty();
         if focused {
             // Focus ring outside the field.
             self.stroke(
@@ -1121,6 +1163,13 @@ impl<'a, 'p> Ui<'a, 'p> {
         }
         let (tw, th) = self.measure(&text, text::BODY, FontWeight::Regular);
         let ty = r.y + (r.h - th) / 2.0;
+        if all_shown {
+            self.fill(
+                Rect::new(r.x + space::M - 1.0, ty - 2.0, tw + 2.0, th + 4.0),
+                radius::S,
+                t.accent.with_alpha(90),
+            );
+        }
         self.draw_text(
             &text,
             r.x + space::M,
@@ -1132,7 +1181,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         if focused {
             self.mem.animating = true;
             let blink = ((self.mem.seconds() * 1.8) as u32).is_multiple_of(2);
-            if blink {
+            if blink && !all_shown {
                 let cx = r.x + space::M + if value.is_empty() { 0.0 } else { tw } + 1.0;
                 self.fill(Rect::new(cx, r.y + 10.0, 1.5, r.h - 20.0), 0.75, t.accent);
             }

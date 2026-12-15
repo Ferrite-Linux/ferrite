@@ -2,6 +2,8 @@
 
 mod backend;
 mod catalog;
+#[path = "../../ferrite-cli/src/image_update.rs"]
+mod image_update;
 
 use std::collections::HashMap;
 use std::path::PathBuf;

@@ -1,6 +1,7 @@
 //! `ferrite` - the first piece of Ferrite's Rust userland.
 
 mod firstboot;
+mod image_update;
 mod os_release;
 mod pkg;
 

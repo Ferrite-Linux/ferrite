@@ -243,13 +243,20 @@ fn staged_update() -> Option<String> {
 
 /// A new image downloaded but not yet installed.
 fn downloaded_update() -> Option<String> {
-    downloaded_version(&status_json()?)
+    downloaded(&status_json()?)
 }
 
 /// An update that the next (`ferrite restart`) restart brings.
 pub fn pending_update() -> Option<String> {
     let j = status_json()?;
-    staged_version(&j).or_else(|| downloaded_version(&j))
+    staged_version(&j).or_else(|| downloaded(&j))
+}
+
+/// Downloaded and not deployed: the container image in the repo, or what
+/// rpm-ostree reports for an ostree remote.
+fn downloaded(json: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    crate::image_update::downloaded(&v).or_else(|| downloaded_version(json))
 }
 
 /// The base image a deployment is built on (without layered packages).
