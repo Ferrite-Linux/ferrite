@@ -306,7 +306,9 @@ and other tools rely on it). Ferrite's own version is `FERRITE_VERSION` and `PRE
 
 - [x] 0.1: Fedora CLI base, Ferrite branding, fastfetch logo, `ferrite` CLI, x86_64 + aarch64
 - [x] Ferrite package/update tool in Rust (`ferrite install/remove/update`, `dnf` shim)
-- [ ] Image signing (cosign / sigstore) and `bootc` signature enforcement
+- [x] Image signing (cosign): CI signs every image; installed systems move to
+  the signed origin (`ostree-image-signed:`) at their next update and from then
+  on install only images signed with `/etc/pki/containers/ferrite.pub`
 - [x] Plymouth boot splash (the Fe hexagon), branded initramfs
 - [x] Wayland compositor on [smithay](https://github.com/Smithay/smithay) (`ferrite-comp`)
 - [x] Own GUI toolkit (`ferrite-ui`) and graphical installer (`ferrite-installer`)
@@ -323,7 +325,10 @@ and other tools rely on it). Ferrite's own version is `FERRITE_VERSION` and `PRE
   Ferrite's light/dark style and accent (`ferrite-portal`)
 - [x] 0.3.2: Firefox included; app installs in one step with real progress;
   updates download in the background and install at restart
-- [ ] Touch gestures, GRUB theme
+- [x] 0.4.0: Drivers page in Osmium (NVIDIA, Broadcom Wi-Fi, firmware and
+  firmware updates); screen recording (Super+Shift+R); trackpad gestures;
+  signed images; Intel Wi-Fi and laptop sound firmware; Ctrl+A in text fields
+- [ ] GRUB theme
 
 ## Repositories
 

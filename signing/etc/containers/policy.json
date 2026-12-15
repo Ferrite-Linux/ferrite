@@ -1,0 +1,47 @@
+{
+    "default": [
+        {
+            "type": "reject"
+        }
+    ],
+    "transports": {
+        "docker": {
+            "ghcr.io/ferrite-linux": [
+                {
+                    "type": "sigstoreSigned",
+                    "keyPath": "/etc/pki/containers/ferrite.pub",
+                    "signedIdentity": {
+                        "type": "matchRepository"
+                    }
+                }
+            ],
+            "registry.access.redhat.com": [
+                {
+                    "type": "sigstoreSigned",
+                    "keyPath": "/etc/pki/sigstore/SIGSTORE-redhat-release3",
+                    "rekorPublicKeyPath": "/etc/pki/sigstore/REKOR-signing-key"
+                }
+            ],
+            "registry.redhat.io": [
+                {
+                    "type": "sigstoreSigned",
+                    "keyPath": "/etc/pki/sigstore/SIGSTORE-redhat-release3",
+                    "rekorPublicKeyPath": "/etc/pki/sigstore/REKOR-signing-key"
+                }
+            ],
+            "": [
+                {
+                    "type": "insecureAcceptAnything"
+                }
+            ]
+        },
+        "docker-daemon": { "": [{ "type": "insecureAcceptAnything" }] },
+        "containers-storage": { "": [{ "type": "insecureAcceptAnything" }] },
+        "oci": { "": [{ "type": "insecureAcceptAnything" }] },
+        "oci-archive": { "": [{ "type": "insecureAcceptAnything" }] },
+        "docker-archive": { "": [{ "type": "insecureAcceptAnything" }] },
+        "dir": { "": [{ "type": "insecureAcceptAnything" }] },
+        "sif": { "": [{ "type": "insecureAcceptAnything" }] },
+        "tarball": { "": [{ "type": "insecureAcceptAnything" }] }
+    }
+}

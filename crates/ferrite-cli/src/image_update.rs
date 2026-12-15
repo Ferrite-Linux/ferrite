@@ -40,6 +40,30 @@ pub fn downloaded(status: &serde_json::Value) -> Option<String> {
     Some(version_label(&config).unwrap_or_else(|| "new".into()))
 }
 
+/// Ferrite's images, which CI signs (cosign; key in /etc/pki/containers).
+const FERRITE_IMAGES: &str = "ghcr.io/ferrite-linux/";
+
+/// Systems installed before images were signed track their image
+/// unverified. Once the system has the key and the policy that names it,
+/// the next update moves it to the signed origin: from then on an image
+/// without Ferrite's signature isn't installed. The origin to move to.
+pub fn signed_origin(status: &serde_json::Value) -> Option<String> {
+    let deps = status["deployments"].as_array()?;
+    let booted = deps.iter().find(|d| d["booted"].as_bool() == Some(true))?;
+    let policy = std::fs::read_to_string("/etc/containers/policy.json").ok()?;
+    if !std::path::Path::new("/etc/pki/containers/ferrite.pub").exists() {
+        return None;
+    }
+    signed_ref(booted["container-image-reference"].as_str()?, &policy)
+}
+
+fn signed_ref(imgref: &str, policy: &str) -> Option<String> {
+    let name = imgref.strip_prefix("ostree-unverified-registry:")?;
+    let scope = FERRITE_IMAGES.trim_end_matches('/');
+    (name.starts_with(FERRITE_IMAGES) && policy.contains(&format!("\"{scope}\"")))
+        .then(|| format!("ostree-image-signed:docker://{name}"))
+}
+
 fn ostree(args: &[&str]) -> Option<String> {
     Command::new("ostree")
         .args(args)
@@ -107,6 +131,33 @@ fn version_label(config: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signing() {
+        let policy = r#"{"transports":{"docker":{"ghcr.io/ferrite-linux":[]}}}"#;
+        assert_eq!(
+            signed_ref(
+                "ostree-unverified-registry:ghcr.io/ferrite-linux/ferrite:latest",
+                policy
+            )
+            .as_deref(),
+            Some("ostree-image-signed:docker://ghcr.io/ferrite-linux/ferrite:latest")
+        );
+        // Already signed, someone else's image, or no policy for it.
+        let signed = "ostree-image-signed:docker://ghcr.io/ferrite-linux/ferrite:latest";
+        assert_eq!(signed_ref(signed, policy), None);
+        assert_eq!(
+            signed_ref("ostree-unverified-registry:quay.io/x/y:latest", policy),
+            None
+        );
+        assert_eq!(
+            signed_ref(
+                "ostree-unverified-registry:ghcr.io/ferrite-linux/ferrite:latest",
+                "{}"
+            ),
+            None
+        );
+    }
 
     #[test]
     fn names() {

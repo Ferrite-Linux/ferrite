@@ -31,8 +31,8 @@ ARG FEDORA_VERSION
 
 LABEL org.opencontainers.image.title="Ferrite" \
       org.opencontainers.image.description="Ferrite OS - Fedora base, Rust userland on top" \
-      org.opencontainers.image.version="0.3.2" \
-      version="0.3.2" \
+      org.opencontainers.image.version="0.4.0" \
+      version="0.4.0" \
       org.opencontainers.image.source="https://github.com/Ferrite-Linux/ferrite" \
       org.opencontainers.image.licenses="MIT OR Apache-2.0" \
       containers.bootc=1
@@ -113,6 +113,17 @@ COPY system_files/ /tmp/system_files/
 RUN chmod -R u+rwX,go+rX-w /tmp/system_files \
  && tar -C /tmp/system_files -cf - . | tar -C / -xf - --no-overwrite-dir --no-same-owner \
  && rm -rf /tmp/system_files
+
+# Signature checking for Ferrite's own images (signing/README.md): only in
+# images CI signs (SIGNED=1). An unsigned image with it would refuse itself.
+ARG SIGNED=0
+COPY signing/etc/ /tmp/signing/
+RUN if [ "$SIGNED" = 1 ]; then \
+        chmod -R u+rwX,go+rX-w /tmp/signing \
+        && tar -C /tmp/signing -cf - . | tar -C /etc -xf - --no-overwrite-dir --no-same-owner \
+        && grep -q '"ghcr.io/ferrite-linux"' /etc/containers/policy.json; \
+    fi \
+ && rm -rf /tmp/signing
 RUN sed -i "s/@FEDORA_VERSION@/${FEDORA_VERSION}/g" /usr/lib/os-release \
  && echo "ferrite" > /etc/hostname \
  && chmod 0644 /etc/profile.d/ferrite-greeting.sh \

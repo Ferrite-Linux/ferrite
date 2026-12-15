@@ -441,7 +441,14 @@ pub fn perform(job: Job, tx: Sender<Progress>) {
         Job::Update => {
             let mut restart = false;
             // Downloaded only: installed at the next restart.
-            let (ok, lines) = run(&tx, "rpm-ostree", &["upgrade", "--download-only"]);
+            // Through the signed origin when the system can check it (see
+            // image_update::signed_origin); as before if that fails.
+            let signed = status_json()
+                .and_then(|v| crate::image_update::signed_origin(&v))
+                .map(|to| run(&tx, "rpm-ostree", &["rebase", "--download-only", &to]))
+                .filter(|(ok, _)| *ok);
+            let (ok, lines) =
+                signed.unwrap_or_else(|| run(&tx, "rpm-ostree", &["upgrade", "--download-only"]));
             let no_update = lines
                 .iter()
                 .any(|l| l.contains("No upgrade available") || l.contains("No updates available"));

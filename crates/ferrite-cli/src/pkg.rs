@@ -153,7 +153,18 @@ fn removed_base_packages() -> Vec<String> {
 /// (`ferrite restart`), so until then packages can still be added to the
 /// running system. `apply`: restart into it now.
 pub fn update(apply: bool) -> ExitCode {
-    let code = rpm_ostree(&["upgrade", "--download-only"]);
+    let code = match signed_origin() {
+        // Download through the signed origin, which checks the signature;
+        // if that fails the system stays as it was, unverified.
+        Some(to) => match rpm_ostree(&["rebase", "--download-only", &to]) {
+            0 => 0,
+            _ => {
+                eprintln!("ferrite: the signed image couldn't be checked; updating as before.");
+                rpm_ostree(&["upgrade", "--download-only"])
+            }
+        },
+        None => rpm_ostree(&["upgrade", "--download-only"]),
+    };
     if code != 0 && code != 77 {
         return ExitCode::from(code.clamp(1, 255) as u8);
     }
@@ -180,7 +191,9 @@ pub fn update(apply: bool) -> ExitCode {
 pub fn restart(poweroff: bool) -> ExitCode {
     if downloaded_update().is_some() {
         println!("Installing the update…");
-        if rpm_ostree(&["upgrade", "--cache-only"]) != 0 {
+        let signed =
+            signed_origin().is_some_and(|to| rpm_ostree(&["rebase", "--cache-only", &to]) == 0);
+        if !signed && rpm_ostree(&["upgrade", "--cache-only"]) != 0 {
             eprintln!("ferrite: the update couldn't be installed; restarting without it.");
         }
     }
@@ -224,6 +237,12 @@ pub fn mark_ready() {
             let _ = std::fs::remove_file(UPDATE_READY);
         }
     }
+}
+
+/// See [`crate::image_update::signed_origin`].
+fn signed_origin() -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(&status_json()?).ok()?;
+    crate::image_update::signed_origin(&v)
 }
 
 /// `rpm-ostree status --json`.

@@ -49,9 +49,12 @@ jobs:
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ferrite" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - name: Build image
+        env:
+          # Signature checking goes in only when the manifest job signs.
+          SIGNED: ${{ secrets.COSIGN_PRIVATE_KEY != '' && github.event_name != 'pull_request' && '1' || '0' }}
         run: |
           sudo podman build --platform linux/${{ matrix.arch }} \
-            --build-arg FEDORA_VERSION=$FEDORA_VERSION \
+            --build-arg FEDORA_VERSION=$FEDORA_VERSION --build-arg SIGNED=$SIGNED \
             -t $IMAGE:${{ github.sha }}-${{ matrix.arch }} .
       - name: Smoke test
         run: sudo podman run --rm $IMAGE:${{ github.sha }}-${{ matrix.arch }} sh -c 'ferrite info && fastfetch --pipe'
@@ -132,13 +135,32 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     permissions: { packages: write }
+    env:
+      COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
     steps:
       - name: Image name
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ferrite" >> "$GITHUB_ENV"
-      - name: Publish multi-arch :latest
+      - name: Publish the multi-arch image under the commit
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u ${{ github.actor }} --password-stdin
           podman manifest create ferrite
           for a in amd64 arm64; do podman manifest add ferrite docker://$IMAGE:${{ github.sha }}-$a; done
-          podman manifest push --all ferrite docker://$IMAGE:latest
-          podman manifest push --all ferrite docker://$IMAGE:${{ github.sha }}
+          podman manifest push --all --digestfile digest ferrite docker://$IMAGE:${{ github.sha }}
+          echo "DIGEST=$(cat digest)" >> "$GITHUB_ENV"
+      # Signed before it becomes :latest: installed systems refuse an image of
+      # ours without the signature (signing/README.md).
+      - uses: sigstore/cosign-installer@v3
+        if: env.COSIGN_PRIVATE_KEY != ''
+      - name: Sign
+        if: env.COSIGN_PRIVATE_KEY != ''
+        run: |
+          cosign login ghcr.io -u ${{ github.actor }} -p "${{ secrets.GITHUB_TOKEN }}"
+          # The list and each architecture's image; no public transparency log.
+          cosign sign --yes --recursive --tlog-upload=false \
+            --key env://COSIGN_PRIVATE_KEY "$IMAGE@$DIGEST"
+      - name: Not signed
+        if: env.COSIGN_PRIVATE_KEY == ''
+        run: echo "::warning::COSIGN_PRIVATE_KEY is not set; the image is not signed."
+      - name: Publish :latest
+        run: podman manifest push --all ferrite docker://$IMAGE:latest

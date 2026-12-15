@@ -1,0 +1,5 @@
+# Ferrite's images are signed with cosign; the signatures sit next to them
+# on GHCR (sigstore attachments). See policy.json.
+docker:
+  ghcr.io/ferrite-linux:
+    use-sigstore-attachments: true
