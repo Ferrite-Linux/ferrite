@@ -373,7 +373,12 @@ impl<'a, 'p> Ui<'a, 'p> {
                 );
                 ui.text_in(
                     &e.name,
-                    Rect::new(rr.x + 34.0, rr.y, rr.w - 140.0, rr.h),
+                    Rect::new(
+                        rr.x + 34.0,
+                        rr.y,
+                        rr.w - if e.dir { 42.0 } else { 112.0 },
+                        rr.h,
+                    ),
                     text::BODY,
                     FontWeight::Regular,
                     t.text,

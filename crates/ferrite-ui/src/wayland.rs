@@ -98,6 +98,14 @@ struct State {
     /// Last left press: when and where, for double clicks.
     last_press: Option<(Instant, (f32, f32), u8)>,
     fullscreen: bool,
+    /// The size the app last asked for (App::window_size).
+    wanted_size: Option<(u32, u32)>,
+    /// The size the compositor last sent, and whether the app has changed
+    /// the window's size since: the compositor then repeats the old one.
+    sent_size: Option<(u32, u32)>,
+    resized_self: bool,
+    /// Maximized or fullscreen: the compositor decides the size.
+    size_fixed: bool,
     title: String,
 
     app: Box<dyn App>,
@@ -136,6 +144,12 @@ pub fn speak(text: &str) {
         });
 }
 
+/// Windows may be made as small as the app asks for, else 480 × 360.
+fn min_size(wanted: Option<(u32, u32)>) -> (u32, u32) {
+    let (w, h) = wanted.unwrap_or((480, 360));
+    (w.min(480), h.min(360))
+}
+
 pub fn run(app: Box<dyn App>, options: WindowOptions) -> Result<(), Box<dyn std::error::Error>> {
     let conn = Connection::connect_to_env()?;
     let (globals, event_queue) = registry_queue_init(&conn)?;
@@ -158,13 +172,14 @@ pub fn run(app: Box<dyn App>, options: WindowOptions) -> Result<(), Box<dyn std:
     let window = xdg_shell.create_window(surface, decorations, &qh);
     window.set_title(options.title.clone());
     window.set_app_id(options.app_id.clone());
-    window.set_min_size(Some((480, 360)));
+    let wanted_size = app.window_size();
+    window.set_min_size(Some(min_size(wanted_size)));
     if options.fullscreen {
         window.set_fullscreen(None);
     }
     window.commit();
 
-    let (w, h) = options.size;
+    let (w, h) = wanted_size.unwrap_or(options.size);
     let pool = SlotPool::new((w * h * 4) as usize, &shm)?;
 
     // Let the app report background progress.
@@ -206,6 +221,10 @@ pub fn run(app: Box<dyn App>, options: WindowOptions) -> Result<(), Box<dyn std:
         last_press: None,
         title: options.title.clone(),
         fullscreen: options.fullscreen,
+        wanted_size,
+        sent_size: None,
+        resized_self: false,
+        size_fixed: options.fullscreen,
         app,
         input: Input::default(),
         mem: UiMemory::default(),
@@ -247,6 +266,15 @@ pub fn run(app: Box<dyn App>, options: WindowOptions) -> Result<(), Box<dyn std:
 
 impl State {
     fn draw(&mut self, qh: &QueueHandle<Self>) {
+        let wanted = self.app.window_size();
+        if wanted != self.wanted_size && !self.size_fixed {
+            self.wanted_size = wanted;
+            self.window.set_min_size(Some(min_size(wanted)));
+            if let Some((w, h)) = wanted {
+                (self.width, self.height) = (w, h);
+                self.resized_self = true;
+            }
+        }
         let k = self.scale.max(1) as u32;
         let (w, h) = (self.width * k, self.height * k);
         let stride = w as i32 * 4;
@@ -432,9 +460,16 @@ impl WindowHandler for State {
         configure: WindowConfigure,
         _: u32,
     ) {
+        self.size_fixed = configure.is_maximized() || configure.is_fullscreen();
         if let (Some(w), Some(h)) = configure.new_size {
-            self.width = w.get();
-            self.height = h.get();
+            let size = (w.get(), h.get());
+            // A repeat of the size from before the app changed it isn't news.
+            let repeat = self.resized_self && self.sent_size == Some(size);
+            if self.size_fixed || !repeat {
+                (self.width, self.height) = size;
+                self.resized_self = false;
+            }
+            self.sent_size = Some(size);
         }
         self.configured = true;
         self.dirty = true;

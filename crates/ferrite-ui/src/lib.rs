@@ -60,6 +60,13 @@ pub trait App {
         None
     }
 
+    /// The size the window should have (checked every frame). The window opens
+    /// at it, and takes it again only when it changes, so the user can still
+    /// resize it. None leaves the size alone.
+    fn window_size(&self) -> Option<(u32, u32)> {
+        None
+    }
+
     /// Return true to be drawn every display frame (e.g. while video plays).
     fn wants_frames(&self) -> bool {
         false

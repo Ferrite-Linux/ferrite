@@ -1,18 +1,22 @@
-//! Media: play video and music.
+//! Media: play video and music. Videos get a wide window; music a compact
+//! portrait player (see music.rs).
 
 mod mpv;
+mod music;
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use ferrite_ui::picker::{FilePicker, Picked};
 use ferrite_ui::theme::text;
-use ferrite_ui::{
-    App, Color, FontWeight, Glyph, Image, Key, Rect, Ui, WindowOptions, radius, space,
-};
+use ferrite_ui::{App, Color, FontWeight, Glyph, Image, Key, Rect, Ui, WindowOptions, space};
 
 const EXTS: &[&str] = &[
     "mp4", "mkv", "webm", "mov", "avi", "m4v", "ogv", "mpg", "mpeg", "ts", "wmv", "flv", "3gp",
+    "mp3", "flac", "ogg", "oga", "opus", "wav", "m4a", "aac", "wma", "aiff", "ape", "mka",
+];
+/// Of those, music.
+const AUDIO: &[&str] = &[
     "mp3", "flac", "ogg", "oga", "opus", "wav", "m4a", "aac", "wma", "aiff", "ape", "mka",
 ];
 const BAR_H: f32 = 84.0;
@@ -34,11 +38,17 @@ struct Media {
     seeking: bool,
     // Cached from mpv each poll.
     pos: f64,
+    /// The position last drawn.
+    drawn_pos: f64,
+    /// When the file was loaded: its cover comes shortly after.
+    loaded: Option<Instant>,
     dur: f64,
     paused: bool,
     volume: f64,
     muted: bool,
     has_video: bool,
+    /// The music file has a cover (mpv shows it as a one-frame video).
+    has_cover: bool,
     title: String,
 }
 
@@ -46,6 +56,12 @@ fn is_media(p: &Path) -> bool {
     p.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| EXTS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+fn is_audio(p: &Path) -> bool {
+    p.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| AUDIO.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 fn clock(s: f64) -> String {
@@ -73,11 +89,14 @@ impl Media {
             fullscreen: false,
             seeking: false,
             pos: 0.0,
+            drawn_pos: 0.0,
+            loaded: None,
             dur: 0.0,
             paused: true,
             volume: 100.0,
             muted: false,
             has_video: false,
+            has_cover: false,
             title: String::new(),
         };
         match files.len() {
@@ -89,6 +108,21 @@ impl Media {
             }
         }
         m
+    }
+
+    /// Music is playing (or about to): the compact player.
+    fn music(&self) -> bool {
+        self.playlist.get(self.index).is_some_and(|p| is_audio(p))
+    }
+
+    fn open_picker(&mut self) {
+        let dir = self
+            .playlist
+            .get(self.index)
+            .and_then(|p| p.parent())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| ferrite_ui::picker::user_dir("VIDEOS"));
+        self.picker = Some(FilePicker::open("Open media", EXTS, Some(dir)));
     }
 
     fn play(&mut self) {
@@ -146,7 +180,15 @@ impl App for Media {
     }
 
     fn fullscreen(&self) -> Option<bool> {
-        Some(self.fullscreen)
+        Some(self.fullscreen && !self.music())
+    }
+
+    fn window_size(&self) -> Option<(u32, u32)> {
+        Some(if self.music() {
+            music::SIZE
+        } else {
+            (960, 600)
+        })
     }
 
     fn wants_frames(&self) -> bool {
@@ -154,14 +196,22 @@ impl App for Media {
     }
 
     fn poll(&mut self) -> bool {
+        let music = self.music();
         let Ok(p) = &self.player else { return false };
         let mut redraw = false;
         for e in p.events() {
             match e {
                 mpv::Happened::Loaded => {
-                    if let Some(t) = p.string("media-title").filter(|t| !t.is_empty()) {
+                    // Without a title tag mpv gives the file name; ours is
+                    // that without the ending.
+                    let file = p.string("filename");
+                    if let Some(t) = p
+                        .string("media-title")
+                        .filter(|t| !t.is_empty() && Some(t) != file.as_ref())
+                    {
                         self.title = t;
                     }
+                    self.loaded = Some(Instant::now());
                     redraw = true;
                 }
                 mpv::Happened::Ended { error } => {
@@ -189,16 +239,21 @@ impl App for Media {
                 .unwrap_or_default();
             self.frame = None;
         }
-        self.has_video = p.int("dwidth").unwrap_or(0) > 0;
+        let picture = p.int("dwidth").unwrap_or(0) > 0;
+        self.has_video = picture && !music;
+        self.has_cover = picture && music;
         self.volume = p.double("volume").unwrap_or(100.0);
         self.muted = p.flag("mute").unwrap_or(false);
-        if (pos - self.pos).abs() > 0.2 || dur != self.dur || paused != self.paused {
+        if (pos - self.drawn_pos).abs() > 0.2 || dur != self.dur || paused != self.paused {
             redraw = true;
         }
         self.pos = pos;
         self.dur = dur;
         self.paused = paused;
-        if p.frame_ready() {
+        // mpv doesn't say when a cover replaced the one before: draw it anew
+        // for a moment after the song changed.
+        let new_cover = music && self.loaded.is_some_and(|l| l.elapsed().as_secs_f32() < 1.5);
+        if p.frame_ready() || new_cover {
             redraw = true;
             self.frame_size = (0, 0); // draw anew in frame()
         }
@@ -213,6 +268,7 @@ impl App for Media {
 
     fn frame(&mut self, ui: &mut Ui) {
         let t = ui.theme.clone();
+        self.drawn_pos = self.pos;
         let (w, h) = (ui.width(), ui.area.h);
         let full = Rect::new(0.0, 0.0, w, h);
         ui.fill(
@@ -229,6 +285,7 @@ impl App for Media {
             self.last_motion = Instant::now();
         }
         let modal = self.picker.is_some();
+        let music = self.music() && self.player.is_ok();
         let show_controls = !self.has_video
             || self.paused
             || self.last_motion.elapsed().as_secs_f32() < 2.5
@@ -272,40 +329,8 @@ impl App for Media {
                         );
                         ui.image(img, r);
                     }
-                } else if !self.playlist.is_empty() {
-                    // Music: a big note and the title.
-                    let c = Rect::new(
-                        (w - 180.0) / 2.0,
-                        (video_area.h - 260.0) / 2.0,
-                        180.0,
-                        180.0,
-                    );
-                    ui.fill(c, radius::L * 2.0, t.accent.mix(t.bg, 0.5));
-                    ui.glyph(Glyph::Music, c.center(84.0, 84.0), Color::hex(0xffffff));
-                    ui.text_center(
-                        &self.title,
-                        Rect::new(space::XL, c.bottom() + space::L, w - 2.0 * space::XL, 34.0),
-                        text::TITLE2,
-                        FontWeight::Semibold,
-                        t.text,
-                    );
-                    if let Some(artist) = p
-                        .string("metadata/by-key/Artist")
-                        .or_else(|| p.string("metadata/by-key/artist"))
-                    {
-                        ui.text_center(
-                            &artist,
-                            Rect::new(
-                                space::XL,
-                                c.bottom() + space::L + 36.0,
-                                w - 2.0 * space::XL,
-                                24.0,
-                            ),
-                            text::BODY,
-                            FontWeight::Regular,
-                            t.text_dim,
-                        );
-                    }
+                } else if music {
+                    // Drawn below.
                 } else {
                     ui.scope(video_area.shrink(space::XXL), |ui| {
                         ui.empty_state(
@@ -328,10 +353,15 @@ impl App for Media {
                         ));
                     }
                 }
-                if let Some(e) = &self.error {
-                    ui.banner(e, true);
-                }
             }
+        }
+        if music {
+            self.music_player(ui);
+        }
+        if self.player.is_ok()
+            && let Some(e) = &self.error
+        {
+            ui.banner(e, true);
         }
 
         // ---- keys ----
@@ -359,7 +389,7 @@ impl App for Media {
                     p.set("mute", if self.muted { "no" } else { "yes" });
                 }
             }
-            if ui.input.text == "f" || ui.input.key(Key::F11) {
+            if !music && (ui.input.text == "f" || ui.input.key(Key::F11)) {
                 self.fullscreen = !self.fullscreen;
             }
             if ui.input.key(Key::Escape) && self.fullscreen {
@@ -372,14 +402,7 @@ impl App for Media {
                 self.step(-1);
             }
             if ui.input.ctrl('o') {
-                self.picker = Some(FilePicker::open(
-                    "Open media",
-                    EXTS,
-                    self.playlist
-                        .get(self.index)
-                        .and_then(|p| p.parent())
-                        .map(Path::to_path_buf),
-                ));
+                self.open_picker();
             }
             // Click toggles, double-click fullscreen.
             if ui.input.pressed
@@ -396,7 +419,7 @@ impl App for Media {
         }
 
         // ---- controls ----
-        if show_controls && self.player.is_ok() {
+        if show_controls && !music && self.player.is_ok() {
             let bar = Rect::new(0.0, h - BAR_H, w, BAR_H);
             if self.has_video {
                 // Fade into the video.
@@ -534,15 +557,7 @@ impl App for Media {
                 Rect::new(space::L, cy + 2.0, 36.0, 36.0),
                 true,
             ) {
-                self.picker = Some(FilePicker::open(
-                    "Open media",
-                    EXTS,
-                    self.playlist
-                        .get(self.index)
-                        .and_then(|p| p.parent())
-                        .map(Path::to_path_buf)
-                        .or_else(|| Some(ferrite_ui::picker::user_dir("VIDEOS"))),
-                ));
+                self.open_picker();
             }
             if self.has_video {
                 ui.text_in(
@@ -640,7 +655,8 @@ impl Media {
             .map(|rd| {
                 rd.flatten()
                     .map(|e| e.path())
-                    .filter(|x| is_media(x))
+                    // Music goes on with music, videos with videos.
+                    .filter(|x| is_media(x) && is_audio(x) == is_audio(path))
                     .collect()
             })
             .unwrap_or_default();
@@ -668,7 +684,10 @@ fn main() {
         app.dur = 214.0;
         app.pos = 81.0;
         app.paused = false;
-        let _ = ferrite_ui::render_png(&mut app, 720, 520, &dir.join("media.png"));
+        let (w, h) = music::SIZE;
+        let _ = ferrite_ui::render_png(&mut app, w, h, &dir.join("media.png"));
+        app.open_picker();
+        let _ = ferrite_ui::render_png(&mut app, w, h, &dir.join("media-open.png"));
         // With a test video from mpv's built-in generator, if asked.
         if let Some(url) = args.get(i + 2) {
             let mut app = Media::new(Vec::new());
@@ -679,7 +698,8 @@ fn main() {
                 app.poll();
             }
             app.last_motion = Instant::now();
-            let _ = ferrite_ui::render_png(&mut app, 720, 520, &dir.join("media-video.png"));
+            let (w, h) = app.window_size().unwrap_or((960, 600));
+            let _ = ferrite_ui::render_png(&mut app, w, h, &dir.join("media-file.png"));
         }
         return;
     }
