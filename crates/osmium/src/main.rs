@@ -2,6 +2,7 @@
 
 mod backend;
 mod catalog;
+mod drivers;
 #[path = "../../ferrite-cli/src/image_update.rs"]
 mod image_update;
 
@@ -49,6 +50,7 @@ enum Page {
     Category(usize),
     Installed,
     Updates,
+    Drivers,
     Details(usize),
 }
 
@@ -88,6 +90,9 @@ struct Osmium {
     pkg_search: Option<(String, Option<PkgResult>)>,
     pkg_rx: Option<Receiver<PkgResult>>,
     updates: Option<Result<String, String>>,
+    /// The Drivers page's look at the hardware, once done.
+    drivers: Option<drivers::Scan>,
+    drivers_rx: Option<Receiver<drivers::Scan>>,
     confirm_remove: Option<Job>,
     message: Option<(String, bool, Instant)>,
     demo: bool,
@@ -117,6 +122,8 @@ impl Osmium {
             pkg_search: None,
             pkg_rx: None,
             updates: None,
+            drivers: None,
+            drivers_rx: None,
             confirm_remove: None,
             message: None,
             demo: false,
@@ -152,6 +159,18 @@ impl Osmium {
         if let Some(p) = self.history.pop() {
             self.page = p;
         }
+    }
+
+    /// Look at the hardware again (in the background).
+    fn scan_drivers(&mut self) {
+        if self.demo || self.drivers_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(drivers::scan());
+        });
+        self.drivers_rx = Some(rx);
     }
 
     fn enqueue(&mut self, job: Job) {
@@ -318,6 +337,13 @@ impl App for Osmium {
             self.pkg_rx = None;
             redraw = true;
         }
+        if let Some(rx) = &self.drivers_rx
+            && let Ok(scan) = rx.try_recv()
+        {
+            self.drivers = Some(scan);
+            self.drivers_rx = None;
+            redraw = true;
+        }
         let mut finished = None;
         if let Some(run) = &mut self.running {
             while let Ok(p) = run.rx.try_recv() {
@@ -350,6 +376,9 @@ impl App for Osmium {
                 }
                 (_, Ok((m, _))) => self.say(m, false),
                 (_, Err(e)) => self.say(e, true),
+            }
+            if matches!(job, Job::Driver(_) | Job::FirmwareUpdate) {
+                self.scan_drivers();
             }
             self.refresh_state();
             self.start_next();
@@ -400,6 +429,7 @@ impl App for Osmium {
             }
             Page::Installed => self.installed(ui, content),
             Page::Updates => self.updates_page(ui, content),
+            Page::Drivers => self.drivers_page(ui, content),
             Page::Details(i) => self.details(ui, content, i),
         }
 
@@ -458,6 +488,7 @@ impl App for Osmium {
             ("Explore", Glyph::Star, Page::Explore),
             ("Installed", Glyph::Package, Page::Installed),
             ("Updates", Glyph::Download, Page::Updates),
+            ("Drivers", Glyph::Cpu, Page::Drivers),
         ] {
             let on = self.page == page
                 || matches!(
@@ -478,6 +509,9 @@ impl App for Osmium {
                 }
                 if page == Page::Updates && self.updates.is_none() {
                     self.enqueue(Job::CheckUpdates);
+                }
+                if page == Page::Drivers && self.drivers.is_none() {
+                    self.scan_drivers();
                 }
             }
             if label == "Updates" && n_updates {
@@ -1516,6 +1550,231 @@ impl Osmium {
     }
 }
 
+impl Osmium {
+    fn drivers_page(&mut self, ui: &mut Ui, r: Rect) {
+        let t = ui.theme.clone();
+        let key = "drivers";
+        let est = ui.mem_content(key).unwrap_or(r.h);
+        let off = ui.scroll_update(key, r, est);
+        ui.clip_text(Some(r));
+        let pad = space::XL;
+        let x = r.x + pad;
+        let iw = (r.w - 2.0 * pad).min(860.0);
+        let mut y = r.y + pad - off;
+        self.heading(
+            ui,
+            x,
+            y,
+            "Drivers",
+            "Linux brings the drivers for almost all hardware. This is what's in the computer, and what Ferrite can still add.",
+        );
+        let scanning = self.drivers_rx.is_some();
+        let cw = ui.button_width("Check again");
+        if ui.button_at(
+            "Check again",
+            Rect::new(x + iw - cw, y, cw, size::CONTROL_S),
+            ButtonKind::Secondary,
+            !scanning,
+        ) {
+            self.scan_drivers();
+        }
+        y += 76.0;
+        let Some(scan) = self.drivers.clone() else {
+            ui.spinner(x + 10.0, y + 10.0, 8.0);
+            ui.draw_text(
+                "Looking at the hardware…",
+                x + 30.0,
+                y + 1.0,
+                text::BODY,
+                FontWeight::Regular,
+                t.text_dim,
+            );
+            ui.clip_text(None);
+            return;
+        };
+
+        // What Ferrite can add.
+        let mut cards: Vec<(Option<Job>, String, String, &str)> = scan
+            .fixes
+            .iter()
+            .map(|f| {
+                let body = match f {
+                    drivers::Fix::Nvidia { gpu } => {
+                        let mut b = format!(
+                            "Faster graphics and games on the {gpu}, with NVIDIA's own driver from RPM Fusion. It's built for this computer while it installs, and starts after a restart."
+                        );
+                        if scan.secure_boot {
+                            b.push_str(" Secure Boot is on: the driver won't load until it is turned off in the computer's firmware settings.");
+                        }
+                        b
+                    }
+                    drivers::Fix::BroadcomWifi { card } => format!(
+                        "The {card} has no driver yet. Broadcom's driver comes from RPM Fusion and starts after a restart."
+                    ),
+                    drivers::Fix::IntelVideo { gpu } => format!(
+                        "Lets the {gpu} play videos in hardware: smoother playback and longer battery life."
+                    ),
+                    drivers::Fix::Firmware { package, file } => format!(
+                        "A device asked for {file}, which isn't installed. It's in {package}."
+                    ),
+                };
+                (Some(Job::Driver(f.clone())), f.title().to_string(), body, "Install")
+            })
+            .collect();
+        if !scan.firmware_updates.is_empty() {
+            cards.push((
+                Some(Job::FirmwareUpdate),
+                "Firmware updates".into(),
+                format!(
+                    "Newer firmware from the maker for: {}. Some updates are installed while the computer restarts.",
+                    scan.firmware_updates.join(", ")
+                ),
+                "Update",
+            ));
+        }
+        if cards.is_empty() {
+            let row = Rect::new(x, y, iw, 56.0);
+            ui.fill(row, radius::L, t.surface);
+            ui.glyph(
+                Glyph::Check,
+                Rect::new(row.x + space::L, row.y + 18.0, 20.0, 20.0),
+                t.success,
+            );
+            ui.draw_text(
+                "Every device has what it needs.",
+                row.x + space::L + 32.0,
+                row.y + 17.0,
+                text::BODY,
+                FontWeight::Medium,
+                t.text,
+            );
+            y += row.h + space::XL;
+        }
+        for (job, title, body, action) in cards {
+            let lines = ui.wrap(
+                &body,
+                iw - 2.0 * space::L - 150.0,
+                text::SMALL,
+                FontWeight::Regular,
+            );
+            let h = 2.0 * space::L + 26.0 + lines.len() as f32 * 20.0;
+            let card = Rect::new(x, y, iw, h);
+            ui.fill(card, radius::L, t.surface);
+            ui.draw_text(
+                &title,
+                card.x + space::L,
+                card.y + space::L,
+                text::BODY,
+                FontWeight::Semibold,
+                t.text,
+            );
+            for (i, l) in lines.iter().enumerate() {
+                ui.draw_text(
+                    l,
+                    card.x + space::L,
+                    card.y + space::L + 26.0 + i as f32 * 20.0,
+                    text::SMALL,
+                    FontWeight::Regular,
+                    t.text_dim,
+                );
+            }
+            let br = Rect::new(
+                card.right() - space::L - 120.0,
+                card.y + space::L,
+                120.0,
+                size::CONTROL_S,
+            );
+            let busy = job.as_ref().is_some_and(|j| {
+                self.queue.contains(j) || self.running.as_ref().is_some_and(|r| &r.job == j)
+            });
+            if busy {
+                ui.text_center("Working…", br, text::SMALL, FontWeight::Medium, t.text_dim);
+            } else if ui.button_at(action, br, ButtonKind::Primary, true)
+                && let Some(j) = job
+            {
+                self.enqueue(j);
+            }
+            y += h + space::M;
+        }
+
+        // Everything in the computer, by kind.
+        y += space::L;
+        let mut kind = None;
+        for d in &scan.devices {
+            if kind != Some(d.kind) {
+                kind = Some(d.kind);
+                y += space::M;
+                ui.draw_text(
+                    d.kind.title(),
+                    x,
+                    y,
+                    text::SMALL,
+                    FontWeight::Semibold,
+                    t.text_dim,
+                );
+                y += 28.0;
+            }
+            let row = Rect::new(x, y, iw, 48.0);
+            ui.fill(
+                Rect::new(row.x, row.bottom() - 1.0, row.w, 1.0),
+                0.0,
+                t.separator,
+            );
+            let g = match d.kind {
+                drivers::Kind::Graphics => Glyph::Display,
+                drivers::Kind::Network => Glyph::Ethernet,
+                drivers::Kind::Wireless | drivers::Kind::Bluetooth => Glyph::Wifi,
+                drivers::Kind::Audio => Glyph::Volume,
+                drivers::Kind::Camera => Glyph::Camera,
+                drivers::Kind::Input => Glyph::Keyboard,
+                drivers::Kind::Storage => Glyph::Disk,
+                drivers::Kind::Usb => Glyph::Usb,
+                drivers::Kind::Printer => Glyph::FileText,
+                drivers::Kind::Other => Glyph::Cpu,
+            };
+            ui.glyph(
+                g,
+                Rect::new(row.x + 4.0, row.y + 14.0, 20.0, 20.0),
+                t.text_dim,
+            );
+            let status_w = 190.0;
+            ui.text_in(
+                &d.name,
+                Rect::new(row.x + 40.0, row.y + 6.0, row.w - 40.0 - status_w, 20.0),
+                text::BODY,
+                FontWeight::Medium,
+                t.text,
+                false,
+            );
+            ui.text_in(
+                &d.vendor,
+                Rect::new(row.x + 40.0, row.y + 26.0, row.w - 40.0 - status_w, 16.0),
+                text::CAPTION,
+                FontWeight::Regular,
+                t.text_faint,
+                false,
+            );
+            let (status, color) = match &d.driver {
+                Some(drv) => (format!("Working · {drv}"), t.text_dim),
+                None => ("No driver".to_string(), t.warning),
+            };
+            ui.text_in(
+                &status,
+                Rect::new(row.right() - status_w, row.y + 14.0, status_w, 20.0),
+                text::SMALL,
+                FontWeight::Regular,
+                color,
+                true,
+            );
+            y += row.h;
+        }
+        ui.clip_text(None);
+        let used = y + off - r.y + pad;
+        ui.mem_set_content(key, used);
+        ui.scrollbar(key, r, used);
+    }
+}
+
 fn demo() -> Osmium {
     let mut o = Osmium::new();
     o.demo = true;
@@ -1635,6 +1894,9 @@ fn main() {
         app.page = Page::Installed;
         app.running = None;
         let _ = ferrite_ui::render_png(&mut app, 1200, 760, &dir.join("osmium-installed.png"));
+        app.page = Page::Drivers;
+        app.drivers = Some(drivers::demo());
+        let _ = ferrite_ui::render_png(&mut app, 1200, 760, &dir.join("osmium-drivers.png"));
         return;
     }
     let options = WindowOptions {

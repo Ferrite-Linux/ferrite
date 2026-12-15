@@ -50,8 +50,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build image
         run: |
-          # --jobs 2: the Rust build stage and the package installs run side by side.
-          sudo podman build --jobs 2 --platform linux/${{ matrix.arch }} \
+          sudo podman build --platform linux/${{ matrix.arch }} \
             --build-arg FEDORA_VERSION=$FEDORA_VERSION \
             -t $IMAGE:${{ github.sha }}-${{ matrix.arch }} .
       - name: Smoke test

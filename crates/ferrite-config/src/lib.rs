@@ -250,6 +250,11 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("lock", "Lock the screen", "Super+L"),
     ("screenshot", "Screenshot of the screen", "Print"),
     ("screenshot-area", "Screenshot of an area", "Shift+Print"),
+    (
+        "record",
+        "Record the screen (again to stop)",
+        "Super+Shift+R",
+    ),
     ("workspace-next", "Next workspace", "Super+Page_Down"),
     ("workspace-prev", "Previous workspace", "Super+Page_Up"),
     (

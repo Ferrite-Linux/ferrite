@@ -28,6 +28,10 @@ pub enum Job {
     CheckUpdates,
     /// Download and stage the system update; update Flatpak apps.
     Update,
+    /// A driver or firmware from the Drivers page.
+    Driver(crate::drivers::Fix),
+    /// Install firmware updates from the device makers (fwupd).
+    FirmwareUpdate,
 }
 
 impl Job {
@@ -38,6 +42,8 @@ impl Job {
             Job::SetUpFlathub => "Adding Flathub".into(),
             Job::CheckUpdates => "Checking for updates".into(),
             Job::Update => "Downloading updates".into(),
+            Job::Driver(f) => format!("Installing {}", f.the()),
+            Job::FirmwareUpdate => "Updating firmware".into(),
         }
     }
 
@@ -155,6 +161,91 @@ fn step(line: &str) -> Option<(String, f32)> {
         .map(|(_, t, f)| (t.to_string(), *f))
 }
 
+/// Install a driver from the Drivers page. NVIDIA's and Broadcom's come from
+/// RPM Fusion, whose repositories the image carries switched off; they are
+/// switched on first. Kernel drivers start working after a restart; the
+/// rest right away.
+fn install_driver(
+    tx: &Sender<Progress>,
+    fix: &crate::drivers::Fix,
+) -> Result<(String, bool), String> {
+    use crate::drivers::Fix;
+    let (packages, fusion) = fix.packages();
+    let waiting = update_waiting();
+    if fusion && !rpmfusion_on() {
+        if !std::path::Path::new("/etc/yum.repos.d/rpmfusion-nonfree.repo").exists() {
+            return Err(
+                "This version of Ferrite can't add RPM Fusion. Update Ferrite first.".into(),
+            );
+        }
+        let _ = tx.send(Progress::Line("Switching on RPM Fusion".into()));
+        let (ok, lines) = run(
+            tx,
+            "pkexec",
+            &["/usr/libexec/ferrite-admin", "enable-rpmfusion"],
+        );
+        if !ok {
+            return Err(reason(&lines));
+        }
+    }
+    let kernel = matches!(fix, Fix::Nvidia { .. } | Fix::BroadcomWifi { .. });
+    let live = !kernel && !waiting;
+    let mut args = vec!["install", "--idempotent", "--allow-inactive", "-y"];
+    if live {
+        args.push("--apply-live");
+    }
+    args.extend(packages);
+    let (ok, lines) = run(tx, "rpm-ostree", &args);
+    if !ok {
+        return Err(reason(&lines));
+    }
+    if let Fix::Nvidia { .. } = fix {
+        // Keep the open-source driver from taking the card first.
+        let (ok, lines) = run(
+            tx,
+            "rpm-ostree",
+            &[
+                "kargs",
+                "--append-if-missing=rd.driver.blacklist=nouveau",
+                "--append-if-missing=modprobe.blacklist=nouveau",
+                "--append-if-missing=nvidia-drm.modeset=1",
+            ],
+        );
+        if !ok {
+            return Err(reason(&lines));
+        }
+    }
+    let name = {
+        let t = fix.the();
+        let mut c = t.chars();
+        c.next()
+            .map(|f| f.to_uppercase().chain(c).collect::<String>())
+            .unwrap_or(t)
+    };
+    Ok(match fix {
+        Fix::IntelVideo { .. } if live => (format!("{name} is installed."), false),
+        Fix::Nvidia { .. } => (
+            format!(
+                "{name} is installed. Restart to start using it (the first start takes a few minutes longer)."
+            ),
+            true,
+        ),
+        _ => (
+            format!("{name} is installed. Restart to start using it."),
+            true,
+        ),
+    })
+}
+
+/// RPM Fusion's nonfree repository is switched on (the image ships it off).
+fn rpmfusion_on() -> bool {
+    std::fs::read_to_string("/etc/yum.repos.d/rpmfusion-nonfree.repo").is_ok_and(|t| {
+        t.split("\n[")
+            .next()
+            .is_some_and(|main| main.lines().any(|l| l.replace(' ', "") == "enabled=1"))
+    })
+}
+
 /// The most useful line of a failure.
 fn reason(lines: &[String]) -> String {
     let l = lines
@@ -224,6 +315,25 @@ pub fn perform(job: Job, tx: Sender<Progress>) {
                 Ok((format!("{name} is removed."), false))
             } else {
                 Ok((format!("{name} will be gone after a restart."), true))
+            }
+        }
+        Job::Driver(fix) => install_driver(&tx, fix),
+        Job::FirmwareUpdate => {
+            let (ok, lines) = run(
+                &tx,
+                "fwupdmgr",
+                &["update", "--assume-yes", "--no-reboot-check"],
+            );
+            let reboot = lines.iter().any(|l| l.to_lowercase().contains("reboot"));
+            if !ok {
+                Err(reason(&lines))
+            } else if reboot {
+                Ok((
+                    "The firmware update is ready. It's installed when you restart.".into(),
+                    true,
+                ))
+            } else {
+                Ok(("The firmware is up to date.".into(), false))
             }
         }
         Job::SetUpFlathub => {

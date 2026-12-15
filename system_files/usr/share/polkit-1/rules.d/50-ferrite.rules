@@ -40,6 +40,10 @@ polkit.addRule(function(action, subject) {
     if (id.indexOf("org.freedesktop.NetworkManager.") == 0) {
         return polkit.Result.YES;
     }
+    // Osmium's Drivers page: firmware updates from the device makers.
+    if (id.indexOf("org.freedesktop.fwupd.") == 0) {
+        return polkit.Result.YES;
+    }
     // Printers (through cups-pk-helper, when installed).
     if (id.indexOf("org.opensuse.cupspkhelper.mechanism.") == 0) {
         return polkit.Result.YES;

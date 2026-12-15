@@ -8,6 +8,10 @@
 //!       (run by Osmium and `ferrite remove` through pkexec after removing a
 //!        package: `rpm-ostree apply-live` puts the new deployment on the
 //!        running system, and rpm-ostree only lets root do that)
+//!   ferrite-admin enable-rpmfusion
+//!       (run by Osmium's Drivers page through pkexec: switches on RPM
+//!        Fusion's repositories, which the image carries switched off, for
+//!        NVIDIA's and Broadcom's drivers)
 //!   ferrite-admin enforce
 //!       (run every minute by ferrite-usage.timer: counts the minutes each
 //!        restricted user is logged in, and ends sessions past the limit)
@@ -48,6 +52,25 @@ fn write_atomic(path: &Path, text: &str) {
         .unwrap_or_else(|e| die(&e.to_string()));
 }
 
+/// `text` with `enabled=1` in the `[section]` (and nothing else changed).
+fn enable_section(text: &str, section: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut inside = false;
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with('[') {
+            inside = t == format!("[{section}]");
+        }
+        if inside && t.replace(' ', "").starts_with("enabled=") {
+            out.push_str("enabled=1");
+        } else {
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+    out
+}
+
 fn main() {
     if !is_root() {
         die("must run as root (through pkexec)");
@@ -60,6 +83,25 @@ fn main() {
                 .status()
                 .is_ok_and(|s| s.success());
             std::process::exit(if ok { 0 } else { 1 });
+        }
+        Some("enable-rpmfusion") => {
+            let mut found = false;
+            for name in [
+                "rpmfusion-free",
+                "rpmfusion-free-updates",
+                "rpmfusion-nonfree",
+                "rpmfusion-nonfree-updates",
+            ] {
+                let path = PathBuf::from(format!("/etc/yum.repos.d/{name}.repo"));
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                found = true;
+                write_atomic(&path, &enable_section(&text, name));
+            }
+            if !found {
+                die("RPM Fusion's repositories aren't on this system");
+            }
         }
         Some("restrict") => {
             let user = args.get(1).unwrap_or_else(|| die("which user?"));
@@ -165,5 +207,17 @@ fn enforce() {
                 .args(["terminate-user", &u.name])
                 .status();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn enables_one_section() {
+        let repo = "[rpmfusion-free]\nname=RPM Fusion\nenabled=0\n\n[rpmfusion-free-debuginfo]\nenabled=0\n";
+        assert_eq!(
+            super::enable_section(repo, "rpmfusion-free"),
+            "[rpmfusion-free]\nname=RPM Fusion\nenabled=1\n\n[rpmfusion-free-debuginfo]\nenabled=0\n"
+        );
     }
 }

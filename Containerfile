@@ -75,9 +75,34 @@ RUN dnf -y install --setopt=install_weak_deps=False \
         udisks2 accountsservice xdg-user-dirs \
         NetworkManager-wifi NetworkManager-openvpn NetworkManager-config-connectivity-fedora \
         speech-dispatcher speech-dispatcher-espeak-ng espeak-ng \
-        flatpak appstream-data mpv-libs firefox \
+        flatpak appstream-data mpv-libs firefox ffmpeg-free \
         plymouth plymouth-theme-spinner \
         xdg-desktop-portal xdg-desktop-portal-gtk libglvnd-gles \
+    && dnf clean all \
+    && rm -rf /var/cache/libdnf5 /var/lib/dnf /var/log/dnf5.log /var/cache/ldconfig /run/dnf
+
+# Real laptops: firmware the base image leaves out. Intel Wi-Fi (every
+# generation) and Bluetooth, Intel laptop sound (SOF) with ALSA's device
+# profiles (UCM, without which modern laptops show no speakers), Intel
+# cameras, MediaTek and Marvell Wi-Fi; Qualcomm's for Snapdragon laptops.
+RUN dnf -y install --setopt=install_weak_deps=False \
+        iwlwifi-mvm-firmware iwlwifi-mld-firmware iwlwifi-dvm-firmware iwlegacy-firmware \
+        iwlbluetooth-firmware alsa-sof-firmware alsa-ucm intel-vsc-firmware \
+        mediatek-firmware libertas-firmware \
+        $([ "$(uname -m)" = aarch64 ] && echo qcom-firmware) \
+    && dnf clean all \
+    && rm -rf /var/cache/libdnf5 /var/lib/dnf /var/log/dnf5.log /var/cache/ldconfig /run/dnf
+
+# RPM Fusion, switched off: Osmium's Drivers page switches it on
+# (ferrite-admin enable-rpmfusion) for NVIDIA's and Broadcom's drivers. Its
+# release packages keep the repositories where only dnf5 looks; rpm-ostree
+# reads /etc/yum.repos.d, and a file of the same name there wins for dnf5.
+RUN dnf -y install \
+        https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-${FEDORA_VERSION}.noarch.rpm \
+        https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-${FEDORA_VERSION}.noarch.rpm \
+    && for r in free free-updates nonfree nonfree-updates; do \
+           sed 's/^enabled=.*/enabled=0/' /usr/share/dnf5/repos.d/rpmfusion-$r.repo \
+               > /etc/yum.repos.d/rpmfusion-$r.repo; done \
     && dnf clean all \
     && rm -rf /var/cache/libdnf5 /var/lib/dnf /var/log/dnf5.log /var/cache/ldconfig /run/dnf
 
@@ -92,6 +117,7 @@ RUN sed -i "s/@FEDORA_VERSION@/${FEDORA_VERSION}/g" /usr/lib/os-release \
  && echo "ferrite" > /etc/hostname \
  && chmod 0644 /etc/profile.d/ferrite-greeting.sh \
  && systemctl enable ferrite-firstboot.service greetd.service ferrite-usage.timer ferrite-update.timer \
+        fwupd-refresh.timer \
        bluetooth.service cups.socket \
  && systemctl mask bootc-fetch-apply-updates.timer \
  && ln -sf ../usr/lib/system-release /etc/system-release \
@@ -127,7 +153,9 @@ RUN . /usr/lib/os-release && test "$ID" = ferrite && test "$VERSION_ID" = "${FED
  && test -e /usr/lib/systemd/user/ferrite-session.target && ls /usr/lib*/libGLESv2.so.2 \
  && for d in /usr/share/applications/ferrite-*.desktop /usr/share/applications/osmium.desktop; do \
         test -x "/usr/bin/$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "$d")" || { echo "missing for $d"; exit 1; }; done \
- && test -x /usr/bin/Xwayland && test -e /usr/share/applications/org.mozilla.firefox.desktop \
+ && test -x /usr/bin/Xwayland && ffmpeg -hide_banner -encoders | grep -q libvpx && test -e /usr/share/applications/org.mozilla.firefox.desktop \
+ && ls /usr/lib/firmware/iwlwifi-*.ucode* /usr/lib/firmware/intel/sof* /usr/share/alsa/ucm2 >/dev/null \
+ && test -e /etc/yum.repos.d/rpmfusion-nonfree.repo && ! grep -q '^enabled=1' /etc/yum.repos.d/rpmfusion-*.repo \
  && fc-list | grep -q "Inter Display" \
  && test "$(stat -c %a /etc/alacritty /etc/xdg/fastfetch /usr/share/ferrite | sort -u)" = 755 \
  && test -z "$(find / /usr /usr/lib /etc -maxdepth 0 ! -perm -o+rx)" \
