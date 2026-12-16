@@ -328,6 +328,7 @@ and other tools rely on it). Ferrite's own version is `FERRITE_VERSION` and `PRE
 - [x] 0.4.0: Drivers page in Osmium (NVIDIA, Broadcom Wi-Fi, firmware and
   firmware updates); screen recording (Super+Shift+R); trackpad gestures;
   signed images; Intel Wi-Fi and laptop sound firmware; Ctrl+A in text fields
+- [x] 0.4.1: compact portrait music player with the album art on top
 - [ ] GRUB theme
 
 ## Repositories
