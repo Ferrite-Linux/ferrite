@@ -3,6 +3,7 @@
 
 mod mpv;
 mod music;
+mod remote;
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -22,6 +23,7 @@ const AUDIO: &[&str] = &[
 const BAR_H: f32 = 84.0;
 
 struct Media {
+    remote: Option<remote::Remote>,
     player: Result<mpv::Player, String>,
     playlist: Vec<PathBuf>,
     index: usize,
@@ -78,6 +80,7 @@ fn clock(s: f64) -> String {
 impl Media {
     fn new(files: Vec<PathBuf>) -> Self {
         let mut m = Self {
+            remote: None,
             player: mpv::Player::new(),
             playlist: Vec::new(),
             index: 0,
@@ -205,6 +208,13 @@ impl App for Media {
     }
 
     fn poll(&mut self) -> bool {
+        if let Some(cmd) = self.remote.as_ref().and_then(|r| r.rx.try_recv().ok()) {
+            match cmd {
+                remote::Command::Previous => self.step(-1),
+                remote::Command::Next => self.step(1),
+                remote::Command::Toggle => self.toggle(),
+            }
+        }
         let music = self.music();
         let Ok(p) = &self.player else { return false };
         let mut redraw = false;
@@ -265,6 +275,16 @@ impl App for Media {
         self.pos = pos;
         self.dur = dur;
         self.paused = paused;
+        if let Some(remote) = &self.remote {
+            remote.update(
+                if self.error.is_none() {
+                    &self.title
+                } else {
+                    ""
+                },
+                paused,
+            );
+        }
         // mpv doesn't say when a cover replaced the one before: draw it anew
         // for a moment after the song changed.
         let new_cover =
@@ -731,7 +751,9 @@ fn main() {
         size: (960, 600),
         fullscreen: false,
     };
-    if let Err(e) = ferrite_ui::run(Box::new(Media::new(files)), options) {
+    let mut app = Media::new(files);
+    app.remote = remote::Remote::start().ok();
+    if let Err(e) = ferrite_ui::run(Box::new(app), options) {
         eprintln!("ferrite-media: {e}");
         std::process::exit(1);
     }

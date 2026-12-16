@@ -327,11 +327,26 @@ pub fn search<'a>(apps: &'a [App], q: &str) -> Vec<&'a App> {
     if q.is_empty() {
         return Vec::new();
     }
+    let alternatives = ferrite_ui::search::find(&q)
+        .into_iter()
+        .find(|d| d.software())
+        .map(|d| d.alternatives)
+        .unwrap_or_default();
     let words: Vec<&str> = q.split_whitespace().collect();
     let mut scored: Vec<(u32, &App)> = apps
         .iter()
         .filter_map(|a| {
             let name = a.name.to_lowercase();
+            if name == q || a.package.eq_ignore_ascii_case(&q) {
+                return Some((10000, a));
+            }
+            if let Some(rank) = alternatives.iter().position(|term| {
+                name == *term
+                    || name.starts_with(&format!("{term} "))
+                    || a.package.eq_ignore_ascii_case(term)
+            }) {
+                return Some((900 - rank as u32, a));
+            }
             let mut score = 0;
             for w in &words {
                 let s = if name == *w {
@@ -360,4 +375,38 @@ pub fn search<'a>(apps: &'a [App], q: &str) -> Vec<&'a App> {
 
 pub fn in_category(a: &App, cats: &[&str]) -> bool {
     a.categories.iter().any(|c| cats.contains(&c.as_str()))
+}
+
+#[test]
+fn alternatives_follow_exact_names() {
+    let entry = |name: &str| App {
+        name: name.into(),
+        package: name.to_lowercase(),
+        source: Source::Fedora,
+        id: String::new(),
+        summary: String::new(),
+        description: vec![],
+        icon: None,
+        categories: vec![],
+        keywords: vec![],
+        developer: String::new(),
+        license: String::new(),
+        homepage: String::new(),
+        desktop_id: String::new(),
+    };
+    let apps = [
+        entry("Krita"),
+        entry("GIMP"),
+        entry("Photoshop"),
+        entry("Firefox"),
+    ];
+    let names = |q: &str| {
+        search(&apps, q)
+            .iter()
+            .map(|a| a.name.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names("Photoshop"), ["Photoshop", "GIMP", "Krita"]);
+    assert_eq!(names("photo editors"), ["GIMP", "Krita"]);
+    assert_eq!(names("Firefox"), ["Firefox"]);
 }

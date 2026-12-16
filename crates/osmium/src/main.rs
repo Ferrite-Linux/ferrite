@@ -93,7 +93,7 @@ struct Osmium {
     /// The Drivers page's look at the hardware, once done.
     drivers: Option<drivers::Scan>,
     drivers_rx: Option<Receiver<drivers::Scan>>,
-    confirm_remove: Option<Job>,
+    confirm_job: Option<Job>,
     message: Option<(String, bool, Instant)>,
     demo: bool,
     /// `ferrite restart` is installing the update; the computer restarts next.
@@ -124,7 +124,7 @@ impl Osmium {
             updates: None,
             drivers: None,
             drivers_rx: None,
-            confirm_remove: None,
+            confirm_job: None,
             message: None,
             demo: false,
             restarting: false,
@@ -405,7 +405,7 @@ impl App for Osmium {
         let content = Rect::new(SIDEBAR, TOOLBAR, w - SIDEBAR, h - TOOLBAR - job_h);
         ui.fill(content, 0.0, t.bg);
 
-        if !ui.overlay_open() && self.confirm_remove.is_none() {
+        if !ui.overlay_open() && self.confirm_job.is_none() {
             if (ui.input.key(Key::Escape)
                 || ui.input.key(Key::Backspace)
                     && ui.mem.focus != Some(ferrite_ui::ui::id("search")))
@@ -614,9 +614,9 @@ impl App for Osmium {
             } else {
                 ui.draw_text(
                     if self.restarting {
-                        "Installing the update. The computer restarts when it's done…"
+                        "Preparing to restart…"
                     } else {
-                        "An update is downloaded. Restart to install it."
+                        "Restart to use the pending system image."
                     },
                     r.x + space::L,
                     r.y + 16.0,
@@ -645,8 +645,9 @@ impl App for Osmium {
         }
 
         // ---- confirm removal ----
-        if let Some(job) = self.confirm_remove.clone() {
+        if let Some(job) = self.confirm_job.clone() {
             let (title, msg) = match &job {
+                Job::Rollback(_) => ("Use the previous system?".into(), "Ferrite will use the previous system image at your next restart. This does not restore personal files. Save your work before restarting.".into()),
                 Job::RemoveRpm { name, layered: false } => (
                     format!("Remove {name}?"),
                     "It came with Ferrite, so it will be hidden from the next start rather than deleted. Installing it again brings it back.".to_string(),
@@ -660,15 +661,22 @@ impl App for Osmium {
                 &msg,
                 &[
                     ("Cancel", ButtonKind::Secondary),
-                    ("Remove", ButtonKind::Danger),
+                    (
+                        if matches!(job, Job::Rollback(_)) {
+                            "Roll back"
+                        } else {
+                            "Remove"
+                        },
+                        ButtonKind::Danger,
+                    ),
                 ],
                 0,
             ) {
                 Some(1) => {
-                    self.confirm_remove = None;
+                    self.confirm_job = None;
                     self.enqueue(job);
                 }
-                Some(_) => self.confirm_remove = None,
+                Some(_) => self.confirm_job = None,
                 None => {}
             }
         }
@@ -931,6 +939,36 @@ impl Osmium {
         let mut y = r.y + pad - off;
         self.heading(ui, x, y, title, sub);
         y += 70.0;
+        if let Some(hit) = ferrite_ui::search::find(&self.query).first() {
+            if hit.software() {
+                ui.text_in(
+                    &format!(
+                        "{}  ·  Suggested alternatives from the catalogue",
+                        hit.label
+                    ),
+                    Rect::new(x, y, iw, 30.),
+                    text::SMALL,
+                    FontWeight::Medium,
+                    t.text_dim,
+                    false,
+                );
+            } else {
+                let label = format!("Open Settings  ›  {}", hit.label);
+                let width = ui.glyph_button_width(&label);
+                if ui.glyph_button(
+                    "settings-hit",
+                    Glyph::Search,
+                    &label,
+                    Rect::new(x, y, width, 32.),
+                    true,
+                ) {
+                    let _ = std::process::Command::new("ferrite-settings")
+                        .args([hit.page, "--focus", hit.label])
+                        .spawn();
+                }
+            }
+            y += 44.;
+        }
         y = self.cards(ui, Rect::new(x, y, iw, 0.0), list);
         // Searching: offer Fedora's other packages.
         if !self.query.trim().is_empty() {
@@ -1241,7 +1279,7 @@ impl Osmium {
                     ButtonKind::Secondary,
                     true,
                 ) {
-                    self.confirm_remove = Some(self.remove_job(&a));
+                    self.confirm_job = Some(self.remove_job(&a));
                 }
             }
             Status::Pending => {
@@ -1419,7 +1457,7 @@ impl Osmium {
                 if self.busy_with(&name) {
                     ui.text_center("Working…", br, text::SMALL, FontWeight::Medium, t.text_dim);
                 } else if ui.button_at("Remove", br, ButtonKind::Secondary, true) {
-                    self.confirm_remove = Some(Job::RemoveRpm {
+                    self.confirm_job = Some(Job::RemoveRpm {
                         name: name.clone(),
                         layered: true,
                     });
@@ -1485,7 +1523,7 @@ impl Osmium {
             )
         } else if self.state.restart_pending {
             (
-                "An update is downloaded. Restart to install it.".to_string(),
+                "Restart to use the pending system image.".to_string(),
                 t.accent,
             )
         } else {
@@ -1547,6 +1585,35 @@ impl Osmium {
             FontWeight::Regular,
             t.text_faint,
         );
+        y += 42.;
+        if let Some(target) = &self.state.rollback {
+            let card = Rect::new(x, y, iw, 102.);
+            ui.fill(card, radius::L, t.surface);
+            ui.draw_text(
+                "Previous system image",
+                x + space::L,
+                y + 18.,
+                text::TITLE3,
+                FontWeight::Semibold,
+                t.text,
+            );
+            ui.text_in(
+                "Use the previous image at the next restart.",
+                Rect::new(x + space::L, y + 52., iw - 190., 26.),
+                text::BODY,
+                FontWeight::Regular,
+                t.text_dim,
+                false,
+            );
+            if ui.button_at(
+                "Roll back…",
+                Rect::new(card.right() - 144., y + 32., 124., size::CONTROL),
+                ButtonKind::Secondary,
+                self.running.is_none() && !self.restarting,
+            ) {
+                self.confirm_job = Some(Job::Rollback(target.clone()));
+            }
+        }
     }
 }
 
@@ -1905,7 +1972,11 @@ fn main() {
         size: (1200, 760),
         fullscreen: false,
     };
-    if let Err(e) = ferrite_ui::run(Box::new(Osmium::new()), options) {
+    let mut app = Osmium::new();
+    if let Some(args) = args.windows(2).find(|a| a[0] == "--search") {
+        app.query = args[1].clone();
+    }
+    if let Err(e) = ferrite_ui::run(Box::new(app), options) {
         eprintln!("osmium: {e}");
         std::process::exit(1);
     }

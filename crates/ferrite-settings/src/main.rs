@@ -12,6 +12,7 @@
 
 mod pages;
 mod system;
+mod welcome;
 
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, channel};
@@ -26,6 +27,7 @@ use ferrite_ui::{
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
+    Welcome,
     Appearance,
     Displays,
     Sound,
@@ -42,57 +44,24 @@ pub enum Page {
     About,
 }
 
-/// Each page's colour in the sidebar.
-fn page_hue(p: Page) -> Hue {
-    match p {
-        Page::Appearance => Hue::Violet,
-        Page::Displays => Hue::Ocean,
-        Page::Sound => Hue::Rose,
-        Page::Power => Hue::Moss,
-        Page::Network => Hue::Teal,
-        Page::Bluetooth => Hue::Ocean,
-        Page::Printers => Hue::Slate,
-        Page::Input => Hue::Amber,
-        Page::Shortcuts => Hue::Slate,
-        Page::Notifications => Hue::Rust,
-        Page::Accessibility => Hue::Ocean,
-        Page::Users => Hue::Teal,
-        Page::Time => Hue::Amber,
-        Page::About => Hue::Slate,
-    }
-}
+use ferrite_ui::search::page_details;
 
-/// (page, sidebar label, command-line name, icon)
-const PAGES: [(Page, &str, &str, Glyph); 14] = [
-    (Page::Appearance, "Appearance", "appearance", Glyph::Palette),
-    (Page::Displays, "Displays", "displays", Glyph::Display),
-    (Page::Sound, "Sound", "sound", Glyph::Volume),
-    (Page::Power, "Power", "power", Glyph::Battery),
-    (Page::Network, "Network", "network", Glyph::Wifi),
-    (Page::Bluetooth, "Bluetooth", "bluetooth", Glyph::Bluetooth),
-    (
-        Page::Printers,
-        "Printers & scanners",
-        "printers",
-        Glyph::Printer,
-    ),
-    (Page::Input, "Keyboard & mouse", "input", Glyph::Keyboard),
-    (Page::Shortcuts, "Shortcuts", "shortcuts", Glyph::Command),
-    (
-        Page::Notifications,
-        "Notifications & lock",
-        "notifications",
-        Glyph::Bell,
-    ),
-    (
-        Page::Accessibility,
-        "Accessibility",
-        "accessibility",
-        Glyph::Accessibility,
-    ),
-    (Page::Users, "Users", "users", Glyph::Users),
-    (Page::Time, "Date & time", "time", Glyph::Clock),
-    (Page::About, "About", "about", Glyph::Info),
+const PAGES: [(Page, &str); 15] = [
+    (Page::Welcome, "welcome"),
+    (Page::Appearance, "appearance"),
+    (Page::Displays, "displays"),
+    (Page::Sound, "sound"),
+    (Page::Power, "power"),
+    (Page::Network, "network"),
+    (Page::Bluetooth, "bluetooth"),
+    (Page::Printers, "printers"),
+    (Page::Input, "input"),
+    (Page::Shortcuts, "shortcuts"),
+    (Page::Notifications, "notifications"),
+    (Page::Accessibility, "accessibility"),
+    (Page::Users, "users"),
+    (Page::Time, "time"),
+    (Page::About, "about"),
 ];
 
 /// Keyboard layouts offered without typing: (xkb name, label).
@@ -122,6 +91,11 @@ fn job(f: impl FnOnce() -> Result<String, String> + Send + 'static) -> Job {
 const MESSAGE_TIME: Duration = Duration::from_secs(4);
 
 pub struct Settings {
+    setup: welcome::Setup,
+    picking_source: bool,
+    search: String,
+    hit: usize,
+    highlight: Option<&'static str>,
     page: Page,
     /// The hardware and system pages' state (pages.rs).
     x: pages::Extra,
@@ -166,6 +140,11 @@ impl Settings {
         let custom_layout = !LAYOUTS.iter().any(|(l, _)| *l == cfg.input.keyboard_layout)
             || !cfg.input.keyboard_variant.is_empty();
         let mut s = Self {
+            setup: Default::default(),
+            picking_source: false,
+            search: String::new(),
+            hit: 0,
+            highlight: None,
             page,
             x: pages::Extra::default(),
             picture: if cfg.appearance.wallpaper.contains('/') {
@@ -203,11 +182,13 @@ impl Settings {
     }
 
     fn open(&mut self, page: Page) {
+        self.highlight = None;
         let leaving = self.page;
         self.page = page;
         self.message = None;
         self.scroll = 0.0;
         match page {
+            Page::Welcome => self.load_choices(),
             Page::Displays => self.outputs = OutputsInfo::load(),
             Page::Network => self.net = job(system::network_scan),
             Page::Time => {
@@ -241,17 +222,93 @@ impl Settings {
         ui.fill(r, 0.0, t.chrome);
         ui.fill(Rect::new(r.right() - 1.0, r.y, 1.0, r.h), 0.0, t.separator);
         let pad = space::M;
-        ui.logo(r.x + pad + space::S + 11.0, r.y + 38.0, 24.0);
-        ui.draw_text(
-            "Settings",
-            r.x + pad + space::S + 30.0,
-            r.y + 27.0,
-            text::TITLE3,
-            FontWeight::Semibold,
-            t.text,
-        );
-        let mut y = r.y + 76.0;
-        for (i, (page, label, _, glyph)) in PAGES.iter().enumerate() {
+        let field = Rect::new(r.x + pad, r.y + 18., r.w - 2. * pad, size::CONTROL);
+        let id = ferrite_ui::ui::id("Find settings");
+        if ui.input.ctrl('f') {
+            ui.mem.focus = Some(id);
+        }
+        if ui.search_field("Find settings", field, &mut self.search, "Find settings") {
+            self.hit = 0;
+        }
+        let focused = ui.mem.focus == Some(id);
+        if focused && ui.input.key(Key::Escape) {
+            self.search.clear();
+            ui.mem.focus = None;
+        }
+        let mut y = r.y + 62.;
+        if !self.search.trim().is_empty() {
+            let hits: Vec<_> = ferrite_ui::search::find(&self.search)
+                .into_iter()
+                .filter_map(|d| PAGES.iter().find(|p| p.1 == d.page).map(|page| (d, page)))
+                .collect();
+            if hits.is_empty() {
+                ui.text_in(
+                    "No matching settings",
+                    Rect::new(r.x + pad, y, r.w - 2. * pad, 32.),
+                    text::SMALL,
+                    FontWeight::Regular,
+                    t.text_dim,
+                    false,
+                );
+            }
+            if focused && ui.input.key(Key::Down) {
+                self.hit += 1;
+            }
+            if focused && ui.input.key(Key::Up) {
+                self.hit = self.hit.saturating_sub(1);
+            }
+            self.hit = self.hit.min(hits.len().saturating_sub(1));
+            let rows = ((r.bottom() - y) / 56.).max(1.) as usize;
+            for (i, (dest, &(page, key))) in hits
+                .iter()
+                .copied()
+                .enumerate()
+                .skip(self.hit.saturating_sub(rows - 1))
+                .take(rows)
+            {
+                let (label, glyph, hue) = page_details(key);
+                let row = Rect::new(r.x + pad, y, r.w - 2. * pad, 52.);
+                let (_, clicked) = ui.list_item(&format!("result{i}"), row, self.hit == i);
+                ui.badge(glyph, hue, Rect::new(row.x + 6., y + 14., 24., 24.));
+                ui.text_in(
+                    dest.label,
+                    Rect::new(row.x + 38., y + 4., row.w - 42., 22.),
+                    text::BODY,
+                    FontWeight::Medium,
+                    t.text,
+                    false,
+                );
+                ui.text_in(
+                    label,
+                    Rect::new(row.x + 38., y + 26., row.w - 42., 20.),
+                    text::CAPTION,
+                    FontWeight::Regular,
+                    t.text_dim,
+                    false,
+                );
+                if clicked || (focused && self.hit == i && ui.input.key(Key::Enter)) {
+                    self.open(page);
+                    self.highlight = Some(dest.label);
+                    self.search.clear();
+                    ui.mem.focus = None;
+                    break;
+                }
+                y += 56.;
+            }
+            return;
+        }
+        let nav = Rect::new(r.x, y, r.w, (r.bottom() - y).max(1.));
+        let height = (size::CONTROL + space::XXS) * PAGES.len() as f32;
+        y -= ui.scroll_update("navigation", nav, height);
+        for (i, (page, key)) in PAGES.iter().enumerate() {
+            let (label, glyph, hue) = page_details(key);
+            if y < nav.y - 0.1 {
+                y += size::CONTROL + space::XXS;
+                continue;
+            }
+            if y >= r.bottom() {
+                break;
+            }
             let row = Rect::new(r.x + pad, y, r.w - 2.0 * pad, size::CONTROL);
             let (hovered, clicked) = ui.interact_at(&format!("page{i}"), row);
             let on = self.page == *page;
@@ -260,11 +317,7 @@ impl Settings {
             } else if hovered {
                 ui.fill(row, radius::M, t.surface);
             }
-            ui.badge(
-                *glyph,
-                page_hue(*page),
-                Rect::new(row.x + 6.0, row.y + 6.0, 24.0, 24.0),
-            );
+            ui.badge(glyph, hue, Rect::new(row.x + 6.0, row.y + 6.0, 24.0, 24.0));
             ui.text_in(
                 label,
                 Rect::new(row.x + 40.0, row.y, row.w - 48.0, row.h),
@@ -386,6 +439,26 @@ impl Settings {
             );
         });
 
+        ui.section("Desktop");
+        ui.group("desktop-layout", |ui| {
+            use ferrite_config::PanelLayout::{Classic, Dock, Ferrite};
+            let layouts = [Ferrite, Classic, Dock];
+            let mut selected = layouts
+                .iter()
+                .position(|v| *v == self.cfg.appearance.panel_layout)
+                .unwrap_or(0);
+            if ui.segmented_row("Panel", &["Ferrite", "Classic", "Dock"], &mut selected) {
+                self.cfg.appearance.panel_layout = layouts[selected];
+                self.save();
+            }
+            if ui.switch_row(
+                "Daylight wallpaper",
+                "Switch scenes at 6 am, 10 am, 5 pm and 8 pm.",
+                &mut self.cfg.appearance.dynamic_wallpaper,
+            ) {
+                self.save();
+            }
+        });
         ui.section("Wallpaper");
         let cols = 4.0;
         let gap = space::M;
@@ -403,7 +476,8 @@ impl Settings {
                 th,
             );
             let (hovered, clicked) = ui.interact_at(&format!("wall{name}"), tile);
-            let on = self.cfg.appearance.wallpaper.eq_ignore_ascii_case(name);
+            let on = !self.cfg.appearance.dynamic_wallpaper
+                && self.cfg.appearance.wallpaper.eq_ignore_ascii_case(name);
             let key = format!("{name}{tw}");
             let img = self.thumbs.entry(key).or_insert_with(|| {
                 // Render at the screen's shape, then shrink: the mark and glows
@@ -443,6 +517,7 @@ impl Settings {
                 false,
             );
             if clicked {
+                self.cfg.appearance.dynamic_wallpaper = false;
                 self.cfg.appearance.wallpaper = name.to_string();
                 self.save();
             }
@@ -467,6 +542,7 @@ impl Settings {
         ) {
             let path = self.picture.trim().to_string();
             if std::path::Path::new(&path).is_file() && path.ends_with(".png") {
+                self.cfg.appearance.dynamic_wallpaper = false;
                 self.cfg.appearance.wallpaper = path;
                 self.save();
                 self.say("Wallpaper set.", true);
@@ -1246,6 +1322,7 @@ impl App for Settings {
         let content = Rect::new(cx, top, cw, 10_000.0);
         let end = ui.scope(content, |ui| {
             match self.page {
+                Page::Welcome => self.welcome(ui),
                 Page::Appearance => {
                     self.appearance(ui);
                     self.windows_section(ui);
@@ -1291,6 +1368,7 @@ impl App for Settings {
         }
         // The sidebar goes on top of anything scrolled under it.
         self.sidebar(ui, Rect::new(0.0, 0.0, side, h));
+        self.transfer_picker(ui);
 
         if let Some((msg, ok, _)) = &self.message {
             let mw = ui.measure(msg, text::BODY, FontWeight::Medium).0;
@@ -1394,33 +1472,43 @@ impl App for Settings {
 fn main() {
     let mut args = std::env::args().skip(1);
     let mut page = Page::Appearance;
+    let mut highlight = None;
     let mut screenshot = None;
     while let Some(a) = args.next() {
         match a.as_str() {
+            "--focus" => highlight = args.next(),
             "--screenshot" => screenshot = args.next(),
             "-h" | "--help" => {
                 println!("usage: ferrite-settings [PAGE] [--screenshot DIR]");
                 println!(
                     "pages: {}",
-                    PAGES.iter().map(|p| p.2).collect::<Vec<_>>().join(" ")
+                    PAGES.iter().map(|p| p.1).collect::<Vec<_>>().join(" ")
                 );
                 return;
             }
             other => {
-                if let Some((p, ..)) = PAGES.iter().find(|(_, _, key, _)| *key == other) {
+                if let Some((p, ..)) = PAGES.iter().find(|(_, key)| *key == other) {
                     page = *p;
                 }
             }
         }
     }
     if let Some(dir) = screenshot {
-        for (p, _, key, _) in PAGES {
+        for (p, key) in PAGES {
             let mut app = Settings::new(p);
             for _ in 0..30 {
                 app.poll();
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
             app.demo();
+            if p == Page::Power {
+                app.search = "make computer faster".into();
+                let path = std::path::Path::new(&dir).join("search.png");
+                if let Err(e) = ferrite_ui::render_png(&mut app, 1040, 720, &path) {
+                    eprintln!("{}: {e}", path.display());
+                }
+                app.search.clear();
+            }
             let path = std::path::Path::new(&dir).join(format!("{key}.png"));
             if let Err(e) = ferrite_ui::render_png(&mut app, 1040, 720, &path) {
                 eprintln!("{}: {e}", path.display());
@@ -1434,7 +1522,21 @@ fn main() {
         size: (1040, 720),
         fullscreen: false,
     };
-    if let Err(e) = ferrite_ui::run(Box::new(Settings::new(page)), options) {
+    let mut app = Settings::new(page);
+    if page == Page::Welcome
+        && let Some(base) = Config::path().parent()
+        && std::fs::create_dir_all(base).is_ok()
+    {
+        let _ = std::fs::File::create_new(base.join("welcomed"));
+    }
+    app.highlight = ferrite_ui::search::INDEX
+        .iter()
+        .find(|d| {
+            Some(d.label) == highlight.as_deref()
+                && PAGES.iter().any(|p| p.0 == page && p.1 == d.page)
+        })
+        .map(|d| d.label);
+    if let Err(e) = ferrite_ui::run(Box::new(app), options) {
         eprintln!("ferrite-settings: {e}");
         std::process::exit(1);
     }
@@ -1509,4 +1611,40 @@ fn style_preview(
     );
     let btn = Rect::new(body.right() - 40.0, card.bottom() + 8.0, 40.0, 13.0);
     ui.fill(btn, 4.0, t.accent);
+}
+
+#[test]
+fn search_opens_power_without_changing_the_profile() {
+    use ferrite_ui::{Input, TextEngine, UiMemory};
+    let mut app = Settings::new(Page::Appearance);
+    let mut pixels = vec![0; 1040 * 720 * 4];
+    let mut text = TextEngine::new();
+    let mut mem = UiMemory::default();
+    let query = Input {
+        keys: vec![Key::Ctrl('f')],
+        ..Input::default()
+    };
+    let typed = Input {
+        text: "make computer faster".into(),
+        ..Input::default()
+    };
+    let enter = Input {
+        keys: vec![Key::Enter],
+        ..Input::default()
+    };
+    for input in [query, typed, enter] {
+        ferrite_ui::draw_frame(
+            &mut app,
+            &mut pixels,
+            1040,
+            720,
+            &mut text,
+            &input,
+            &mut mem,
+            &Theme::default(),
+        );
+    }
+    assert_eq!(app.page, Page::Power);
+    assert_eq!(app.highlight, Some("Power mode"));
+    assert!(app.search.is_empty());
 }

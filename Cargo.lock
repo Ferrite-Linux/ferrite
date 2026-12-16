@@ -969,6 +969,7 @@ dependencies = [
  "chrono",
  "ferrite-desktop",
  "ferrite-ui",
+ "hayro",
  "image",
  "serde_json",
 ]
@@ -1011,6 +1012,7 @@ dependencies = [
  "ferrite-desktop",
  "ferrite-ui",
  "libloading",
+ "zbus",
 ]
 
 [[package]]
@@ -1045,6 +1047,7 @@ name = "ferrite-settings"
 version = "0.4.2"
 dependencies = [
  "ferrite-config",
+ "ferrite-desktop",
  "ferrite-sys",
  "ferrite-ui",
  "serde_json",

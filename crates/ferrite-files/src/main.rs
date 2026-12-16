@@ -1,6 +1,9 @@
 //! Files: Ferrite's file manager.
 
 mod drives;
+mod find;
+mod navigation;
+mod preview;
 mod thumbs;
 
 use std::collections::HashSet;
@@ -47,6 +50,8 @@ enum Location {
 }
 
 enum Dialog {
+    Preview(preview::Preview),
+    Find(find::Find),
     Rename {
         path: PathBuf,
         name: String,
@@ -77,6 +82,10 @@ struct Job {
 }
 
 struct Files {
+    tabs: Vec<navigation::Tab>,
+    active_tab: usize,
+    bookmarks: Vec<PathBuf>,
+    last_trash: Vec<trash::Trashed>,
     loc: Location,
     back: Vec<Location>,
     forward: Vec<Location>,
@@ -122,6 +131,10 @@ fn when(t: Option<SystemTime>) -> String {
 impl Files {
     fn new(start: PathBuf) -> Self {
         let mut f = Self {
+            tabs: vec![navigation::Tab::new(start.clone())],
+            active_tab: 0,
+            bookmarks: navigation::bookmarks(),
+            last_trash: vec![],
             loc: Location::Dir(start),
             back: Vec::new(),
             forward: Vec::new(),
@@ -316,8 +329,14 @@ impl Files {
         }
         let mut n = 0;
         for p in &sel {
-            match trash::trash(p) {
-                Ok(()) => n += 1,
+            match trash::trash_with_receipt(p) {
+                Ok(item) => {
+                    if n == 0 {
+                        self.last_trash.clear();
+                    }
+                    self.last_trash.push(item);
+                    n += 1;
+                }
                 Err(e) => {
                     self.say(
                         format!("Couldn't move {} to the Trash: {e}", p.display()),
@@ -452,6 +471,12 @@ impl App for Files {
 
     fn poll(&mut self) -> bool {
         let mut redraw = self.thumbs.poll();
+        if let Some(Dialog::Find(find)) = &mut self.dialog {
+            redraw |= find.poll();
+        }
+        if let Some(Dialog::Preview(preview)) = &mut self.dialog {
+            redraw |= preview.poll();
+        }
         if let Some(job) = &self.job
             && let Ok(r) = job.rx.try_recv()
         {
@@ -510,11 +535,42 @@ impl App for Files {
     fn frame(&mut self, ui: &mut Ui) {
         let t = ui.theme.clone();
         let (w, h) = (ui.width(), ui.area.h);
-        let content = Rect::new(SIDEBAR, TOOLBAR, w - SIDEBAR, h - TOOLBAR - 28.0);
+        let top = if self.tabs.len() > 1 {
+            TOOLBAR + 36.
+        } else {
+            TOOLBAR
+        };
+        let content = Rect::new(SIDEBAR, top, w - SIDEBAR, h - top - 28.0);
 
+        // Open after drawing dialogs so the initial Space cannot also close it.
+        let preview = self.dialog.is_none()
+            && !ui.overlay_open()
+            && ui.input.text == " "
+            && ui.mem.focus != Some(ferrite_ui::ui::id("search"));
         // ---- keyboard ----
         if !ui.overlay_open() && self.dialog.is_none() {
             let typing = ui.mem.focus == Some(ferrite_ui::ui::id("search"));
+            if ui.input.ctrl('t') {
+                self.new_tab(ui);
+            }
+            if ui.input.mods.ctrl && (ui.input.key(Key::Tab) || ui.input.key(Key::ShiftTab)) {
+                let step = if ui.input.mods.shift || ui.input.key(Key::ShiftTab) {
+                    self.tabs.len() - 1
+                } else {
+                    1
+                };
+                let index = (self.active_tab + step) % self.tabs.len();
+                self.tab_event(ui, ferrite_ui::TabEvent::Select(index));
+            }
+            if ui.input.ctrl('w') {
+                self.tab_event(ui, ferrite_ui::TabEvent::Close(self.active_tab));
+            }
+            if ui.input.ctrl('d') {
+                self.toggle_bookmark();
+            }
+            if ui.input.ctrl('z') && !typing && !self.last_trash.is_empty() {
+                self.undo_trash();
+            }
             let k = |k: Key| ui.input.key(k);
             if k(Key::Backspace) && !typing
                 || ui.input.keys.contains(&Key::Left) && ui.input.mods.alt
@@ -530,7 +586,9 @@ impl App for Files {
             if ui.input.ctrl('h') {
                 self.show_hidden = !self.show_hidden;
             }
-            if ui.input.ctrl('l') || ui.input.ctrl('f') {
+            if ui.input.ctrl('f') && ui.input.mods.shift {
+                self.find_files();
+            } else if ui.input.ctrl('l') || ui.input.ctrl('f') {
                 ui.mem.focus = Some(ferrite_ui::ui::id("search"));
             }
             if !typing {
@@ -644,6 +702,9 @@ impl App for Files {
         // ---- content ----
         let count = self.draw_content(ui, content);
 
+        if self.tabs.len() > 1 {
+            self.draw_tabs(ui, Rect::new(SIDEBAR, TOOLBAR, w - SIDEBAR, 36.));
+        }
         // ---- toolbar ----
         let tb = Rect::new(SIDEBAR, 0.0, w - SIDEBAR, TOOLBAR);
         ui.toolbar(tb);
@@ -781,6 +842,13 @@ impl App for Files {
         // ---- menus and dialogs ----
         self.menus(ui);
         self.dialogs(ui);
+        if preview
+            && self.dialog.is_none()
+            && let [path] = self.selection().as_slice()
+            && path.is_file()
+        {
+            self.dialog = Some(Dialog::Preview(preview::Preview::new(path.clone())));
+        }
         if let Some((m, err, _)) = &self.message {
             ui.banner(m, *err);
         }
@@ -807,7 +875,13 @@ impl Files {
         let t = ui.theme.clone();
         ui.fill(r, 0.0, t.chrome);
         ui.fill(Rect::new(r.right() - 1.0, 0.0, 1.0, r.h), 0.0, t.separator);
-        let mut y = space::M;
+        let sidebar_h = space::M
+            + 44.
+            + (places().len() + self.bookmarks.len() + self.drives.len() + 2) as f32 * 36.
+            + space::M
+            + 24.
+            + if self.bookmarks.is_empty() { 0. } else { 24. };
+        let mut y = space::M - ui.scroll_update("places", r, sidebar_h);
         let ix = space::S;
         let iw = r.w - 2.0 * space::S;
         ui.text_in(
@@ -842,6 +916,26 @@ impl Files {
             self.go(Location::Trash);
         }
         y += 36.0 + space::M;
+        if !self.bookmarks.is_empty() {
+            ui.sidebar_heading("Bookmarks", Rect::new(ix, y, iw, 20.));
+            y += 24.;
+            for (i, path) in self.bookmarks.clone().into_iter().enumerate() {
+                let name = path
+                    .file_name()
+                    .unwrap_or(path.as_os_str())
+                    .to_string_lossy();
+                if ui.sidebar_item(
+                    &format!("bookmark{i}"),
+                    Glyph::Star,
+                    &name,
+                    Rect::new(ix, y, iw, 34.),
+                    cur.as_ref() == Some(&path),
+                ) {
+                    self.go(Location::Dir(path));
+                }
+                y += 36.;
+            }
+        }
         ui.sidebar_heading("Devices", Rect::new(ix, y, iw, 20.0));
         y += 24.0;
         if ui.sidebar_item(
@@ -1559,6 +1653,29 @@ impl Files {
                     .glyph(Glyph::Refresh)
                     .shortcut("F5")
                     .separator(),
+                MenuItem::new("New tab")
+                    .glyph(Glyph::Plus)
+                    .shortcut("Ctrl+T"),
+                MenuItem::new(
+                    if self
+                        .dir()
+                        .is_some_and(|p| self.bookmarks.iter().any(|b| b == p))
+                    {
+                        "Remove bookmark"
+                    } else {
+                        "Bookmark folder"
+                    },
+                )
+                .glyph(Glyph::Star)
+                .enabled(!in_trash)
+                .shortcut("Ctrl+D"),
+                MenuItem::new("Undo move to Trash")
+                    .glyph(Glyph::Undo)
+                    .enabled(!self.last_trash.is_empty())
+                    .shortcut("Ctrl+Z"),
+                MenuItem::new("Find in subfolders")
+                    .enabled(!in_trash)
+                    .shortcut("Ctrl+Shift+F"),
             ];
             match ui.menu("view", &items) {
                 Some(0) => {
@@ -1582,9 +1699,22 @@ impl Files {
                     self.descending = true;
                     self.sort_entries();
                 }
+                Some(6) => self.new_tab(ui),
+                Some(7) => self.toggle_bookmark(),
+                Some(8) => self.undo_trash(),
+                Some(9) => self.find_files(),
                 Some(_) => self.reload(),
                 None => {}
             }
+        }
+    }
+
+    fn find_files(&mut self) {
+        if let Some(dir) = self.dir() {
+            self.dialog = Some(Dialog::Find(find::Find::new(
+                dir.to_owned(),
+                self.show_hidden,
+            )));
         }
     }
 
@@ -1595,6 +1725,19 @@ impl Files {
         };
         let mut keep = true;
         match &mut dialog {
+            Dialog::Find(find) => {
+                let (closed, path) = find.show(ui);
+                keep = !closed;
+                if let Some(path) = path
+                    && let Some(parent) = path.parent()
+                {
+                    self.go(Location::Dir(parent.into()));
+                    self.search.clear();
+                    self.selected.clear();
+                    self.selected.insert(path);
+                }
+            }
+            Dialog::Preview(preview) => keep = !preview.show(ui),
             Dialog::Rename { path, name, first } => {
                 let path = path.clone();
                 let res = ui.dialog(420.0, 190.0, |ui, r| {
@@ -2040,6 +2183,14 @@ fn main() {
         let _ = std::fs::create_dir_all(&dir);
         let mut app = demo();
         let _ = ferrite_ui::render_png(&mut app, 1100, 700, &dir.join("files-grid.png"));
+        app.tabs.push(navigation::Tab::new(
+            ferrite_ui::picker::home().join("Downloads"),
+        ));
+        app.tabs.push(navigation::Tab::new(
+            ferrite_ui::picker::home().join("Music"),
+        ));
+        let _ = ferrite_ui::render_png(&mut app, 1100, 700, &dir.join("files-tabs.png"));
+        app.tabs.truncate(1);
         app.grid = false;
         let _ = ferrite_ui::render_png(&mut app, 1100, 700, &dir.join("files-list.png"));
         return;
@@ -2152,6 +2303,24 @@ mod tests {
                 assert_eq!(files.dir(), Some(root.as_path()));
             }
         }
+        frame(
+            &mut files,
+            Input {
+                keys: vec![Key::Ctrl('t')],
+                ..Input::default()
+            },
+        );
+        assert_eq!(files.tabs.len(), 2);
+        files.go(Location::Dir(downloads.clone()));
+        frame(
+            &mut files,
+            Input {
+                keys: vec![Key::Ctrl('w')],
+                ..Input::default()
+            },
+        );
+        assert_eq!(files.tabs.len(), 1);
+        assert_eq!(files.dir(), Some(root.as_path()));
         for dir in [downloads, pictures, root] {
             std::fs::remove_dir(dir).unwrap();
         }

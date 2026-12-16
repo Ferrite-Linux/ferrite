@@ -12,6 +12,7 @@ pub mod editor;
 pub mod glyphs;
 pub mod icons;
 pub mod picker;
+pub mod search;
 pub mod theme;
 pub mod ui;
 pub mod wallpaper;

@@ -27,6 +27,25 @@ pub struct Config {
     pub displays: BTreeMap<String, Display>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PanelLayout {
+    #[default]
+    Ferrite,
+    Classic,
+    Dock,
+}
+
+/// Presets for local time. Disabling the schedule restores the user's picture.
+pub fn daylight_wallpaper(hour: u32) -> &'static str {
+    match hour {
+        6..=9 => "Dawn",
+        10..=16 => "Lagoon",
+        17..=19 => "Dusk",
+        _ => "Aurora",
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Appearance {
@@ -36,6 +55,8 @@ pub struct Appearance {
     pub style: String,
     /// One of [`WALLPAPERS`] by name, or the path of a PNG file.
     pub wallpaper: String,
+    pub dynamic_wallpaper: bool,
+    pub panel_layout: PanelLayout,
     pub clock_24h: bool,
     pub clock_seconds: bool,
 }
@@ -46,6 +67,8 @@ impl Default for Appearance {
             accent: "Rust".into(),
             style: "dark".into(),
             wallpaper: "Ember".into(),
+            dynamic_wallpaper: false,
+            panel_layout: PanelLayout::Ferrite,
             clock_24h: true,
             clock_seconds: false,
         }
@@ -549,5 +572,19 @@ mod tests {
         assert_eq!(c.lock.idle_minutes, 10);
         let back: Config = toml::from_str(&toml::to_string(&c).unwrap()).unwrap();
         assert_eq!(back, c);
+    }
+}
+
+#[test]
+fn existing_desktops_keep_their_appearance() {
+    let a: Appearance = toml::from_str("wallpaper='Ember'").unwrap();
+    assert!(!a.dynamic_wallpaper);
+    assert_eq!(a.panel_layout, PanelLayout::Ferrite);
+    for hour in 0..24 {
+        assert!(
+            WALLPAPERS
+                .iter()
+                .any(|w| w.name == daylight_wallpaper(hour))
+        );
     }
 }

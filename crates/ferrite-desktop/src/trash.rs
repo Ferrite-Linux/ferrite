@@ -56,6 +56,10 @@ fn decode(s: &str) -> String {
 
 /// Move `path` to the Trash.
 pub fn trash(path: &Path) -> std::io::Result<()> {
+    trash_with_receipt(path).map(|_| ())
+}
+
+pub fn trash_with_receipt(path: &Path) -> std::io::Result<Trashed> {
     let path = std::path::absolute(path)?;
     let d = dir();
     std::fs::create_dir_all(d.join("files"))?;
@@ -66,17 +70,22 @@ pub fn trash(path: &Path) -> std::io::Result<()> {
         .unwrap_or_else(|| "file".into());
     let target = crate::unique_name(&d.join("files"), &name);
     let tname = target.file_name().unwrap().to_string_lossy().to_string();
+    let deleted = chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string();
     let info = format!(
         "[Trash Info]\nPath={}\nDeletionDate={}\n",
         encode(&path),
-        chrono::Local::now().format("%Y-%m-%dT%H:%M:%S")
+        deleted
     );
     std::fs::write(d.join("info").join(format!("{tname}.trashinfo")), info)?;
     if let Err(e) = crate::move_path(&path, &target) {
         let _ = std::fs::remove_file(d.join("info").join(format!("{tname}.trashinfo")));
         return Err(e);
     }
-    Ok(())
+    Ok(Trashed {
+        path: target,
+        original: path,
+        deleted: deleted.replace('T', " "),
+    })
 }
 
 /// What's in the Trash.

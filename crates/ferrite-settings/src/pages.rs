@@ -484,7 +484,11 @@ impl Settings {
             });
         }
         if let Some(mut br) = self.x.brightness {
-            ui.section("Screen");
+            if self.highlight == Some("Brightness") {
+                ui.heading("Brightness");
+            } else {
+                ui.section("Screen");
+            }
             ui.group("brightness", |ui| {
                 if ui.slider_row("Brightness", &mut br, 0.02, 1.0) {
                     self.x.brightness = Some(br);
@@ -494,7 +498,11 @@ impl Settings {
             });
         }
         if let Some((cur, all)) = self.x.profiles.clone() {
-            ui.section("Power mode");
+            if self.highlight == Some("Power mode") {
+                ui.heading("Power mode");
+            } else {
+                ui.section("Power mode");
+            }
             ui.group("profiles", |ui| {
                 let labels: Vec<&str> = all.iter().map(|p| power::profile_label(p)).collect();
                 let mut sel = all.iter().position(|p| *p == cur).unwrap_or(0);
@@ -508,7 +516,15 @@ impl Settings {
             });
             ui.hint("Power saver makes the battery last longer; Performance is faster but uses more power.");
         }
-        ui.section("Suspend");
+        if self.highlight == Some("Power mode") && self.x.profiles.is_none() {
+            ui.section("Power mode");
+            ui.hint("This computer does not report any available power profiles.");
+        }
+        if self.highlight == Some("Suspend") {
+            ui.heading("Suspend");
+        } else {
+            ui.section("Suspend");
+        }
         ui.group("suspend", |ui| {
             ui.info_row(
                 "Closing the lid",

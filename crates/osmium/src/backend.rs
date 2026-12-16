@@ -26,6 +26,7 @@ pub enum Job {
     /// Add Flathub for this user and fetch its catalogue.
     SetUpFlathub,
     CheckUpdates,
+    Rollback(String),
     /// Download and stage the system update; update Flatpak apps.
     Update,
     /// A driver or firmware from the Drivers page.
@@ -40,6 +41,7 @@ impl Job {
             Job::InstallRpm(n) | Job::InstallFlatpak(n) => format!("Installing {n}"),
             Job::RemoveRpm { name, .. } | Job::RemoveFlatpak(name) => format!("Removing {name}"),
             Job::SetUpFlathub => "Adding Flathub".into(),
+            Job::Rollback(_) => "Preparing previous system".into(),
             Job::CheckUpdates => "Checking for updates".into(),
             Job::Update => "Downloading updates".into(),
             Job::Driver(f) => format!("Installing {}", f.the()),
@@ -438,6 +440,18 @@ pub fn perform(job: Job, tx: Sender<Progress>) {
                 ))
             }
         }
+        Job::Rollback(expected) => {
+            if status_json().and_then(|v| rollback_target(&v)).as_ref() != Some(expected) {
+                Err("The system changed. Check the available images again.".into())
+            } else {
+                let (ok, lines) = run(&tx, "pkexec", &["/usr/bin/ferrite", "rollback"]);
+                if ok {
+                    Ok(("Previous system selected for the next start.".into(), true))
+                } else {
+                    Err(reason(&lines))
+                }
+            }
+        }
         Job::Update => {
             let mut restart = false;
             // Downloaded only: installed at the next restart.
@@ -515,6 +529,38 @@ fn update_downloaded(v: &serde_json::Value) -> bool {
     }
 }
 
+// Bind confirmation to the previous deployment. A staged change, downloaded
+// update or another OS in this slot makes a rollback ambiguous.
+fn rollback_target(v: &serde_json::Value) -> Option<String> {
+    let deps = v["deployments"].as_array()?;
+    let current = deps.first()?;
+    let prev = deps.get(1)?;
+    if current["booted"] != true
+        || prev["booted"] != false
+        || current["osname"].as_str()? != prev["osname"].as_str()?
+        || base(current)? == base(prev)?
+        || update_downloaded(v)
+    {
+        return None;
+    }
+    Some(prev["checksum"].as_str()?.to_owned())
+}
+
+#[test]
+fn rollback_requires_a_previous_system_without_pending_changes() {
+    use serde_json::json;
+    let mut v = json!({"deployments":[{"osname":"fe","booted":true,"checksum":"new"},{"osname":"fe","booted":false,"checksum":"old"}]});
+    assert_eq!(rollback_target(&v).as_deref(), Some("old"));
+    v["cached-update"] = json!({"checksum":"next"});
+    assert_eq!(rollback_target(&v), None);
+    v["cached-update"] = json!(null);
+    v["deployments"][1]["osname"] = json!("other");
+    assert_eq!(rollback_target(&v), None);
+    v["deployments"][1]["osname"] = json!("fe");
+    v["deployments"][0]["booted"] = json!(false);
+    assert_eq!(rollback_target(&v), None);
+}
+
 fn status_json() -> Option<serde_json::Value> {
     Command::new("rpm-ostree")
         .args(["status", "--json"])
@@ -570,6 +616,7 @@ pub struct State {
     pub flatpaks: HashSet<String>,
     /// An update waits for a restart.
     pub restart_pending: bool,
+    pub rollback: Option<String>,
     pub image: String,
     pub version: String,
 }
@@ -603,6 +650,7 @@ pub fn state() -> State {
         s.layered = list("requested-packages");
         s.layered.extend(list("requested-local-packages"));
         s.hidden = list("requested-base-removals");
+        s.rollback = rollback_target(&v);
         s.restart_pending = image_waits(deps) || update_downloaded(&v);
         let booted = deps
             .iter()
