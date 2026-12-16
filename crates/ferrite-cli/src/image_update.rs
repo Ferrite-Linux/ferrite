@@ -10,6 +10,27 @@
 
 use std::process::Command;
 
+/// Avoid racing the background refresh for rpm-ostreed's single transaction.
+/// Only the refresher takes an exclusive lock. This does not serialize users
+/// or change rpm-ostree's own locking. Older images have no timer.
+pub fn package_cache_guard(waiting: impl FnOnce()) -> Option<std::fs::File> {
+    let file = std::fs::File::open("/usr/lib/systemd/system/ferrite-package-cache.service").ok()?;
+    if let Err(e) = file.try_lock_shared() {
+        if !matches!(e, std::fs::TryLockError::WouldBlock) {
+            return None;
+        }
+        waiting();
+        let start = std::time::Instant::now();
+        while file.try_lock_shared().is_err() {
+            if start.elapsed().as_secs() >= 60 {
+                return None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+    }
+    Some(file)
+}
+
 const REPO: &str = "--repo=/ostree/repo";
 const IMAGES: &str = "ostree/container/image";
 

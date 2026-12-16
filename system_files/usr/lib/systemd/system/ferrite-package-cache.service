@@ -1,0 +1,18 @@
+[Unit]
+Description=Prepare Fedora package metadata for Osmium and dnf
+ConditionPathExists=/run/ostree-booted
+After=NetworkManager.service ferrite-update.service
+
+[Service]
+Type=oneshot
+# NetworkManager Metered values 2 and 4 mean no and guess-no.
+ExecCondition=/bin/sh -c 'busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Metered | grep -Eq "^u (2|4)$"'
+ExecCondition=/usr/bin/nm-online -q -t 5
+# Honour repository expiry. Never force a refresh or stage a deployment.
+# Use our unit file as a shared inode, accessible even before the first run.
+# Foreground installs hold a shared lock. Skip this run if they started first.
+ExecStart=/usr/bin/flock -n -E 75 /usr/lib/systemd/system/ferrite-package-cache.service /usr/bin/rpm-ostree refresh-md
+SuccessExitStatus=75
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=5min

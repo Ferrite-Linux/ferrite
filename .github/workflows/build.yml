@@ -50,14 +50,47 @@ jobs:
       - name: Image name
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ferrite" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
+      - name: Identify runtime inputs
+        id: base
+        run: |
+          {
+            echo "$FEDORA_VERSION"
+            sed -n '/^# BEGIN RUNTIME$/,/^# END RUNTIME$/p' Containerfile
+            git rev-parse HEAD:system_files/usr/share/plymouth/themes/ferrite
+          } | sha256sum | awk '{print "key=runtime-v1-${{ matrix.arch }}-" $1 "-"}' >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        continue-on-error: true
+        if: github.event_name != 'schedule'
+        with:
+          path: ${{ runner.temp }}/runtime.oci
+          key: ${{ steps.base.outputs.key }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.base.outputs.key }}
       - name: Build image
         env:
           # Signature checking goes in only when the manifest job signs.
           SIGNED: ${{ secrets.COSIGN_PRIVATE_KEY != '' && github.event_name != 'pull_request' && '1' || '0' }}
         run: |
-          sudo podman build --platform linux/${{ matrix.arch }} \
+          runtime=localhost/ferrite-runtime:build
+          if [[ -s "$RUNNER_TEMP/runtime.oci" ]] &&
+             sudo podman load -i "$RUNNER_TEMP/runtime.oci" &&
+             sudo podman image exists "$runtime"; then
+            echo "Reusing Fedora packages, kernel and initramfs"
+          else
+            sudo podman build --target runtime --build-arg FEDORA_VERSION="$FEDORA_VERSION" -t "$runtime" .
+            echo 'NEW_RUNTIME=1' >> "$GITHUB_ENV"
+          fi
+          sed "s|^FROM runtime AS desktop$|FROM $runtime AS desktop|" Containerfile > "$RUNNER_TEMP/Desktopfile"
+          # COPY touches the parent directories too. Normalize the tar headers
+          # so identical files have identical layer digests on fresh runners.
+          sudo podman build --layers --timestamp=946684800 -f "$RUNNER_TEMP/Desktopfile" --platform linux/${{ matrix.arch }} \
             --build-arg FEDORA_VERSION=$FEDORA_VERSION --build-arg SIGNED=$SIGNED \
-            -t $IMAGE:${{ github.sha }}-${{ matrix.arch }} .
+            -t localhost/ferrite-desktop:build .
+          # Give the release a current creation time without changing any files.
+          printf 'FROM localhost/ferrite-desktop:build\nLABEL org.opencontainers.image.revision=%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/Releasefile"
+          target="$IMAGE:$GITHUB_SHA-${{ matrix.arch }}"
+          sudo podman build --pull=never -f "$RUNNER_TEMP/Releasefile" -t "$target" .
+          test "$(sudo podman inspect -f '{{json .RootFS.Layers}}' "$target")" = \
+               "$(sudo podman inspect -f '{{json .RootFS.Layers}}' localhost/ferrite-desktop:build)"
       - name: Smoke test
         run: sudo podman run --rm $IMAGE:${{ github.sha }}-${{ matrix.arch }} sh -c 'ferrite info && fastfetch --pipe'
       - name: Push
@@ -65,15 +98,64 @@ jobs:
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u ${{ github.actor }} --password-stdin
           sudo podman push $IMAGE:${{ github.sha }}-${{ matrix.arch }}
+      - name: Export refreshed runtime
+        continue-on-error: true
+        id: export_runtime
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && env.NEW_RUNTIME == '1'
+        run: sudo podman save --format oci-archive localhost/ferrite-runtime:build > "$RUNNER_TEMP/runtime.oci"
+      - uses: actions/cache/save@v4
+        continue-on-error: true
+        if: steps.export_runtime.outcome == 'success'
+        with:
+          path: ${{ runner.temp }}/runtime.oci
+          key: ${{ steps.base.outputs.key }}${{ github.run_id }}-${{ github.run_attempt }}
+
+  update-release:
+    # The workflow token creates the tag without triggering another tag build.
+    needs: manifest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[update only]')
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish stable release notes without installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["workspace"]["package"]["version"])')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release create "v$version" --target "$GITHUB_SHA" --latest \
+            --title "Ferrite $version Home" --notes-file "docs/release-$version.md"
+
+  installer:
+    # Downstream of publication. A slow or failed ISO cannot delay updates.
+    needs: manifest
+    if: (github.event_name == 'workflow_dispatch' && inputs.iso) || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && vars.BUILD_RELEASE_ISOS != 'false')
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, bib_arch: x86_64,  runner: ubuntu-24.04 }
+          - { arch: arm64, bib_arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    permissions: { contents: read, packages: read }
+    steps:
+      - name: Image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ferrite" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - name: Pull this run's exact multi-architecture image
+        env:
+          DIGEST: ${{ needs.manifest.outputs.digest }}
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u ${{ github.actor }} --password-stdin
+          id=$(sudo podman pull --quiet "$IMAGE@$DIGEST")
+          sudo podman tag "$id" "$IMAGE:latest"
       - name: Build live installer ISO
-        if: (github.event_name == 'workflow_dispatch' && inputs.iso) || startsWith(github.ref, 'refs/tags/')
         run: |
           # Local tag is for assembling the ISO. Preview installs track their own channel.
           channel=latest
           if [[ "$GITHUB_REF" == *-preview.* ]]; then channel=preview; fi
-          sudo podman tag $IMAGE:${{ github.sha }}-${{ matrix.arch }} $IMAGE:latest
           sed -i "s#^TARGET_IMAGE=.*#TARGET_IMAGE=$IMAGE:$channel#" live_files/usr/lib/ferrite/installer.conf
-          sudo podman build -f Containerfile.live --build-arg BASE=$IMAGE:latest \
+          sudo podman build --pull=never -f Containerfile.live --build-arg BASE=$IMAGE:latest \
             -t localhost/ferrite-live:${{ matrix.arch }} .
           mkdir -p output
           sudo podman run --rm --privileged --security-opt label=disable \
@@ -84,7 +166,6 @@ jobs:
             /output/ferrite-live-${{ matrix.bib_arch }}.iso
           sudo mv output/ferrite-live-${{ matrix.bib_arch }}.iso ferrite-${{ matrix.bib_arch }}.iso
       - uses: actions/upload-artifact@v4
-        if: (github.event_name == 'workflow_dispatch' && inputs.iso) || startsWith(github.ref, 'refs/tags/')
         with:
           name: ferrite-${{ matrix.bib_arch }}-iso
           path: ferrite-${{ matrix.bib_arch }}.iso
@@ -92,8 +173,8 @@ jobs:
 
   release:
     # A version tag (v0.2.0) publishes a GitHub release with both ISOs.
-    needs: [rust, image, manifest]
-    if: startsWith(github.ref, 'refs/tags/')
+    needs: installer
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     permissions: { contents: write }
     steps:
@@ -144,6 +225,8 @@ jobs:
             --notes-file notes.md out/*
 
   manifest:
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
     needs: [rust, image]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
@@ -155,11 +238,13 @@ jobs:
       - name: Image name
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ferrite" >> "$GITHUB_ENV"
       - name: Publish the multi-arch image under the commit
+        id: publish
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u ${{ github.actor }} --password-stdin
           podman manifest create ferrite
           for a in amd64 arm64; do podman manifest add ferrite docker://$IMAGE:${{ github.sha }}-$a; done
           podman manifest push --all --digestfile digest ferrite docker://$IMAGE:${{ github.sha }}
+          echo "digest=$(cat digest)" >> "$GITHUB_OUTPUT"
           echo "DIGEST=$(cat digest)" >> "$GITHUB_ENV"
       # Signed before it becomes :latest: installed systems refuse an image of
       # ours without the signature (signing/README.md).

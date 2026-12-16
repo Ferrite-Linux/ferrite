@@ -47,7 +47,11 @@ enum Cmd {
         packages: Vec<String>,
     },
     /// List packages installed on top of Ferrite
-    Packages,
+    Packages {
+        /// Compare the booted system with its previous deployment
+        #[arg(long)]
+        previous: bool,
+    },
     /// Remove every package change: back to the plain Ferrite image
     Reset,
     /// Create the account the installer staged (run once by ferrite-firstboot.service)
@@ -86,7 +90,8 @@ fn main() -> ExitCode {
         Cmd::Remove { packages } => {
             pkg::remove(&packages.iter().map(String::as_str).collect::<Vec<_>>())
         }
-        Cmd::Packages => pkg::list(),
+        Cmd::Packages { previous: true } => pkg::previous(),
+        Cmd::Packages { previous: false } => pkg::list(),
         Cmd::Reset => pkg::reset(),
         Cmd::Rollback => bootc(&["rollback"]),
         Cmd::Firstboot => match firstboot::run() {

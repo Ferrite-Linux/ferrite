@@ -1,0 +1,10 @@
+[Unit]
+Description=Keep Fedora metadata ready for app installs
+
+[Timer]
+OnBootSec=90s
+OnUnitInactiveSec=6h
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

@@ -70,6 +70,8 @@ pub fn install(pkgs: &[&str], yes: bool) -> ExitCode {
     // Straight onto the running system, unless a new image already waits
     // for the next boot (only after `rpm-ostree upgrade`: Ferrite's own
     // updates are prepared at restart, so this is rare).
+    let _guard =
+        crate::image_update::package_cache_guard(|| println!("Finishing Fedora metadata refresh…"));
     let live = staged_update().is_none();
     if live {
         args.push("--apply-live");
@@ -175,7 +177,7 @@ pub fn update(apply: bool) -> ExitCode {
         }
         Some(v) => {
             println!(
-                "Ferrite {v} is downloaded. It's installed when you restart (`ferrite restart`)."
+                "Ferrite {v} is ready. Run `ferrite restart`. Pending app changes may need a separate restart first."
             );
             ExitCode::SUCCESS
         }
@@ -189,12 +191,17 @@ pub fn update(apply: bool) -> ExitCode {
 /// Restart (or shut down), installing a downloaded update first. If that
 /// fails, the computer restarts anyway, on the current version.
 pub fn restart(poweroff: bool) -> ExitCode {
-    if downloaded_update().is_some() {
-        println!("Installing the update…");
-        let signed =
-            signed_origin().is_some_and(|to| rpm_ostree(&["rebase", "--cache-only", &to]) == 0);
-        if !signed && rpm_ostree(&["upgrade", "--cache-only"]) != 0 {
-            eprintln!("ferrite: the update couldn't be installed; restarting without it.");
+    // An apply-live transaction also stages a persistent deployment. Let
+    // that deployment boot before asking rpm-ostree to compose another one.
+    if let Some(json) = status_json()
+        && downloaded(&json).is_some()
+    {
+        if can_stage_update(&json) {
+            install_cached_update(&json);
+        } else {
+            println!(
+                "Keeping the pending deployment. The downloaded update can be applied on a later restart."
+            );
         }
     }
     let verb = if poweroff { "poweroff" } else { "reboot" };
@@ -207,6 +214,22 @@ pub fn restart(poweroff: bool) -> ExitCode {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
+    }
+}
+
+fn can_stage_update(json: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(json)
+        .is_ok_and(|v| v["deployments"][0]["booted"] == true)
+}
+
+fn install_cached_update(json: &str) {
+    println!("Installing the update…");
+    let signed = serde_json::from_str(json)
+        .ok()
+        .and_then(|v| crate::image_update::signed_origin(&v))
+        .is_some_and(|to| rpm_ostree(&["rebase", "--cache-only", &to]) == 0);
+    if !signed && rpm_ostree(&["upgrade", "--cache-only"]) != 0 {
+        eprintln!("ferrite: the update couldn't be installed; restarting without it.");
     }
 }
 
@@ -258,11 +281,6 @@ fn status_json() -> Option<String> {
 /// A new image already deployed for the next boot.
 fn staged_update() -> Option<String> {
     staged_version(&status_json()?)
-}
-
-/// A new image downloaded but not yet installed.
-fn downloaded_update() -> Option<String> {
-    downloaded(&status_json()?)
 }
 
 /// An update that the next (`ferrite restart`) restart brings.
@@ -333,6 +351,48 @@ pub fn reset() -> ExitCode {
     }
 }
 
+// A missing request can also be an intentional removal. Never replay it
+// without the user choosing the package, especially for local RPMs.
+fn previous_requests(v: &serde_json::Value) -> Option<Vec<String>> {
+    let deployments = v["deployments"].as_array()?;
+    let i = deployments.iter().position(|d| d["booted"] == true)?;
+    let current = &deployments[i];
+    let os = current["osname"].as_str()?;
+    let previous = deployments[i + 1..]
+        .iter()
+        .find(|d| d["osname"] == os && d["booted"] == false)?;
+    let keys = ["requested-packages", "requested-local-packages"];
+    let now = list_field(current, &keys);
+    Some(
+        list_field(previous, &keys)
+            .into_iter()
+            .filter(|name| !now.contains(name))
+            .collect(),
+    )
+}
+
+pub fn previous() -> ExitCode {
+    let Some(missing) = status_json()
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .and_then(|v| previous_requests(&v))
+    else {
+        eprintln!("No previous deployment available to compare.");
+        return ExitCode::FAILURE;
+    };
+    if missing.is_empty() {
+        println!("No package requests disappeared since the previous deployment.");
+    } else {
+        println!("Previously requested packages absent from the booted request list:");
+        for package in missing {
+            println!("  {package}");
+        }
+        println!(
+            "Check each with rpm -q NAME. Use ferrite install NAME for wanted repository packages."
+        );
+    }
+    ExitCode::SUCCESS
+}
+
 pub fn list() -> ExitCode {
     let added = layered_packages();
     let removed = removed_base_packages();
@@ -384,6 +444,35 @@ fn exec(prog: &str, args: &[String]) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn protect_pending_packages_and_rollbacks() {
+        assert!(super::can_stage_update(
+            r#"{"deployments":[{"booted":true},{"booted":false}]}"#
+        ));
+        assert!(!super::can_stage_update(
+            r#"{"deployments":[{"booted":false,"requested-packages":["blender"]},{"booted":true}]}"#
+        ));
+        assert!(!super::can_stage_update(
+            r#"{"deployments":[{"booted":false},{"booted":true}]}"#
+        ));
+        assert!(!super::can_stage_update("{}"));
+    }
+
+    #[test]
+    fn compare_previous_requests_ignores_pending_and_other_systems() {
+        let v = serde_json::json!({"deployments":[
+            {"booted":false,"osname":"fe","requested-packages":["blender"]},
+            {"booted":true,"osname":"fe","requested-packages":["audacity"]},
+            {"booted":false,"osname":"other","requested-packages":["other"]},
+            {"booted":false,"osname":"fe","requested-packages":["blender","audacity","kdenlive"]}
+        ]});
+        assert_eq!(
+            super::previous_requests(&v).unwrap(),
+            ["blender", "kdenlive"]
+        );
+        assert_eq!(super::previous_requests(&serde_json::json!({})), None);
+    }
+
     #[test]
     fn staged() {
         let j = r#"{"deployments":[{"staged":true,"version":"0.3.0","checksum":"b"},{"booted":true,"version":"0.2.0","checksum":"a"}]}"#;

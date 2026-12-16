@@ -23,20 +23,12 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
  && cp ferrite ferrite-comp ferrite-greeter ferrite-installer ferrite-settings \
        ferrite-files ferrite-text ferrite-calc ferrite-images ferrite-docs ferrite-media \
        ferrite-archives ferrite-tasks ferrite-disks ferrite-scan osmium ferrite-polkit /out/bin/ \
- && cp ferrite-admin ferrite-portal /out/libexec/
+ && cp ferrite-admin ferrite-portal /out/libexec/ \
+ && touch -d @946684800 /out/bin/* /out/libexec/*
 
-# ---------- Stage 2: the OS image ----------
-FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
+# BEGIN RUNTIME
+FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION} AS runtime
 ARG FEDORA_VERSION
-
-LABEL org.opencontainers.image.title="Ferrite" \
-      org.opencontainers.image.description="Ferrite OS - Fedora base, Rust userland on top" \
-      org.opencontainers.image.version="0.5.1" \
-      version="0.5.1" \
-      org.opencontainers.image.source="https://github.com/Ferrite-Linux/ferrite" \
-      org.opencontainers.image.licenses="MIT OR Apache-2.0" \
-      containers.bootc=1
-
 # Base CLI packages (keep this list small; Ferrite components come from Rust)
 RUN dnf -y install --setopt=install_weak_deps=False \
         fastfetch \
@@ -106,6 +98,33 @@ RUN dnf -y install \
     && dnf clean all \
     && rm -rf /var/cache/libdnf5 /var/lib/dnf /var/log/dnf5.log /var/cache/ldconfig /run/dnf
 
+COPY system_files/usr/share/plymouth/themes/ferrite/ /usr/share/plymouth/themes/ferrite/
+# Cache the splash and initramfs with their kernel and firmware.
+# Its password prompt (disk unlock) reuses the spinner theme's dialog images.
+RUN for f in bullet capslock entry keyboard keymap-render lock; do \
+        cp "/usr/share/plymouth/themes/spinner/$f.png" /usr/share/plymouth/themes/ferrite/; done \
+ && printf 'add_dracutmodules+=" crypt "\n' > /usr/lib/dracut/dracut.conf.d/60-ferrite-crypt.conf \
+ && plymouth-set-default-theme ferrite \
+ && kver=$(cd /usr/lib/modules && echo *) \
+ && dracut --no-hostonly --reproducible -f "/usr/lib/modules/$kver/initramfs.img" "$kver" \
+ && lsinitrd "/usr/lib/modules/$kver/initramfs.img" > /tmp/initrd.txt \
+ && grep -q 'plymouth/themes/ferrite/watermark.png' /tmp/initrd.txt \
+ && grep -q 'plymouth/two-step.so' /tmp/initrd.txt \
+ && rm /tmp/initrd.txt
+
+# END RUNTIME
+
+# CI can substitute the exact cached runtime without rebuilding Fedora.
+FROM runtime AS desktop
+ARG FEDORA_VERSION
+LABEL org.opencontainers.image.title="Ferrite" \
+      org.opencontainers.image.description="Ferrite OS - Fedora base, Rust userland on top" \
+      org.opencontainers.image.version="0.5.2" \
+      version="0.5.2" \
+      org.opencontainers.image.source="https://github.com/Ferrite-Linux/ferrite" \
+      org.opencontainers.image.licenses="MIT OR Apache-2.0" \
+      containers.bootc=1
+
 # Branding overlay (os-release, issue, fastfetch config + logo, greeting)
 # Staged and normalised first: a checkout with a strict umask would otherwise
 # give new directories mode 700 and hide their files from users.
@@ -128,34 +147,39 @@ RUN sed -i "s/@FEDORA_VERSION@/${FEDORA_VERSION}/g" /usr/lib/os-release \
  && echo "ferrite" > /etc/hostname \
  && chmod 0644 /etc/profile.d/ferrite-greeting.sh \
  && systemctl enable ferrite-firstboot.service greetd.service ferrite-usage.timer ferrite-update.timer \
-        fwupd-refresh.timer \
+        fwupd-refresh.timer ferrite-package-cache.timer \
        bluetooth.service cups.socket avahi-daemon.service \
  && systemctl mask bootc-fetch-apply-updates.timer \
  && ln -sf ../usr/lib/system-release /etc/system-release \
  && systemctl set-default graphical.target
 
-# Boot splash (the theme is in system_files): put it in the initramfs.
-# Its password prompt (disk unlock) reuses the spinner theme's dialog images.
-RUN for f in bullet capslock entry keyboard keymap-render lock; do \
-        cp "/usr/share/plymouth/themes/spinner/$f.png" /usr/share/plymouth/themes/ferrite/; done \
- && printf 'add_dracutmodules+=" crypt "\n' > /usr/lib/dracut/dracut.conf.d/60-ferrite-crypt.conf \
- && plymouth-set-default-theme ferrite \
- && kver=$(cd /usr/lib/modules && echo *) \
- && dracut --no-hostonly --reproducible -f "/usr/lib/modules/$kver/initramfs.img" "$kver" \
- && lsinitrd "/usr/lib/modules/$kver/initramfs.img" > /tmp/initrd.txt \
- && grep -q 'plymouth/themes/ferrite/watermark.png' /tmp/initrd.txt \
- && grep -q 'plymouth/two-step.so' /tmp/initrd.txt \
- && rm /tmp/initrd.txt
-
 # Ferrite Rust binaries. `dnf` becomes ferrite's package front end on a booted
 # system (install/remove are layered with rpm-ostree, so they survive reboots
 # and updates); in container builds it is plain dnf5.
-COPY --from=rust-build /out/bin/ /usr/bin/
-COPY --from=rust-build /out/libexec/ /usr/libexec/
+COPY --from=rust-build /out/bin/ferrite /usr/bin/ferrite
+COPY --from=rust-build /out/bin/ferrite-comp /usr/bin/ferrite-comp
+COPY --from=rust-build /out/bin/ferrite-greeter /usr/bin/ferrite-greeter
+COPY --from=rust-build /out/bin/ferrite-installer /usr/bin/ferrite-installer
+COPY --from=rust-build /out/bin/ferrite-settings /usr/bin/ferrite-settings
+COPY --from=rust-build /out/bin/ferrite-files /usr/bin/ferrite-files
+COPY --from=rust-build /out/bin/ferrite-text /usr/bin/ferrite-text
+COPY --from=rust-build /out/bin/ferrite-calc /usr/bin/ferrite-calc
+COPY --from=rust-build /out/bin/ferrite-images /usr/bin/ferrite-images
+COPY --from=rust-build /out/bin/ferrite-docs /usr/bin/ferrite-docs
+COPY --from=rust-build /out/bin/ferrite-media /usr/bin/ferrite-media
+COPY --from=rust-build /out/bin/ferrite-archives /usr/bin/ferrite-archives
+COPY --from=rust-build /out/bin/ferrite-tasks /usr/bin/ferrite-tasks
+COPY --from=rust-build /out/bin/ferrite-disks /usr/bin/ferrite-disks
+COPY --from=rust-build /out/bin/ferrite-scan /usr/bin/ferrite-scan
+COPY --from=rust-build /out/bin/osmium /usr/bin/osmium
+COPY --from=rust-build /out/bin/ferrite-polkit /usr/bin/ferrite-polkit
+COPY --from=rust-build /out/libexec/ferrite-admin /usr/libexec/ferrite-admin
+COPY --from=rust-build /out/libexec/ferrite-portal /usr/libexec/ferrite-portal
 RUN ln -sf ferrite /usr/bin/dnf
 
 # Sanity checks: fail the build if branding didn't apply
-RUN . /usr/lib/os-release && test "$ID" = ferrite && test "$VERSION_ID" = "${FEDORA_VERSION}" \
+# Keep time-stamped dnf logs out of the distributed layer.
+RUN --mount=type=tmpfs,target=/var/log . /usr/lib/os-release && test "$ID" = ferrite && test "$VERSION_ID" = "${FEDORA_VERSION}" \
  && ferrite --version \
  && dnf --version >/dev/null \
  && ferrite-comp --help 2>&1 | grep -q usage \
@@ -172,5 +196,5 @@ RUN . /usr/lib/os-release && test "$ID" = ferrite && test "$VERSION_ID" = "${FED
  && test "$(stat -c %a /etc/alacritty /etc/xdg/fastfetch /usr/share/ferrite | sort -u)" = 755 \
  && test -z "$(find / /usr /usr/lib /etc -maxdepth 0 ! -perm -o+rx)" \
  && test "$(systemctl is-enabled bootc-fetch-apply-updates.timer)" = masked \
- && systemctl is-enabled ferrite-update.timer \
+ && systemctl is-enabled ferrite-update.timer ferrite-package-cache.timer \
  && bootc container lint

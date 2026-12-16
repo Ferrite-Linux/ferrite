@@ -214,6 +214,8 @@ fn step(line: &str) -> Option<(String, f32)> {
     }
     let table: &[(&str, &str, f32)] = &[
         ("Checking out tree", "Looking up what's needed", 0.04),
+        ("Updating metadata", "Refreshing Fedora package lists", 0.06),
+        ("Enabled rpm-md", "Checking the package cache", 0.07),
         ("Resolving dependencies", "", 0.1),
         ("Downloading from", "", 0.3),
         ("Importing packages", "Installing", 0.4),
@@ -357,6 +359,9 @@ pub fn perform(job: Job, tx: Sender<Progress>) {
             // Straight onto the running system. Only when a new image is
             // already deployed (after `rpm-ostree upgrade` by hand) can the
             // package wait for the restart.
+            let _guard = crate::image_update::package_cache_guard(|| {
+                let _ = tx.send(Progress::Line("Finishing Fedora metadata refresh…".into()));
+            });
             let live = !update_waiting();
             let mut args = vec!["install", "--idempotent", "--allow-inactive", "-y"];
             if live {
@@ -566,7 +571,7 @@ pub fn perform(job: Job, tx: Sender<Progress>) {
                 Err("Some apps couldn't be updated.".into())
             } else if restart {
                 Ok((
-                    "The update is downloaded. It's installed when you restart.".into(),
+                    "Update downloaded. Pending app changes take priority at restart.".into(),
                     true,
                 ))
             } else {
@@ -702,6 +707,7 @@ pub struct State {
     pub flatpaks: HashSet<String>,
     /// An update waits for a restart.
     pub restart_pending: bool,
+    pub packages_first: bool,
     pub rollback: Option<String>,
     pub image: String,
     pub version: String,
@@ -737,7 +743,9 @@ pub fn state() -> State {
         s.layered.extend(list("requested-local-packages"));
         s.hidden = list("requested-base-removals");
         s.rollback = rollback_target(&v);
-        s.restart_pending = image_waits(deps) || update_downloaded(&v);
+        let image_pending = image_waits(deps);
+        s.restart_pending = image_pending || update_downloaded(&v);
+        s.packages_first = s.restart_pending && !image_pending && first["booted"] == false;
         let booted = deps
             .iter()
             .find(|d| d["booted"].as_bool() == Some(true))

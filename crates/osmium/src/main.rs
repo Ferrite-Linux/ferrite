@@ -700,6 +700,8 @@ impl App for Osmium {
                 ui.draw_text(
                     if self.restarting {
                         "Preparing to restart…"
+                    } else if self.state.packages_first {
+                        "Restart to keep app changes. The system update follows later."
                     } else {
                         "Restart to use the pending system image."
                     },
@@ -1555,7 +1557,13 @@ impl Osmium {
         let x = r.x + pad;
         let iw = (r.w - 2.0 * pad).min(760.0);
         let mut y = r.y + pad;
-        self.heading(ui, x, y, "Updates", "Ferrite updates as one piece: the new system downloads in the background and is installed when you restart.");
+        self.heading(
+            ui,
+            x,
+            y,
+            "Updates",
+            "Ferrite reuses cached layers and applies system updates atomically at restart.",
+        );
         y += 76.0;
         let card = Rect::new(x, y, iw, 150.0);
         ui.fill(card, radius::L, t.surface);
@@ -1598,6 +1606,12 @@ impl Osmium {
             (
                 "Downloading and preparing the update…".to_string(),
                 t.text_dim,
+            )
+        } else if self.state.packages_first {
+            (
+                "Restart for app changes first, then restart again for the system update."
+                    .to_string(),
+                t.accent,
             )
         } else if self.state.restart_pending {
             (

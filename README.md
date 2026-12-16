@@ -8,9 +8,9 @@ compositor and shell, login screen, installer, Settings, software centre and
 everyday apps, with a dark and a light style, colourful wallpapers and icons,
 and the Fe hexagon from the boot splash to the desktop.
 
-## Updating to 0.5.1
+## Updating to 0.5.2
 
-Open **Osmium → Updates**, check for updates, download the system image and restart. Existing installations on the stable channel keep their current desktop layout. See the [Home guide](docs/home.md) for new shortcuts, settings and limitations.
+Open **Osmium → Updates**, check for updates, download the changed layers and restart. Existing installations on the stable channel keep their current desktop layout. See the [Home guide](docs/home.md) for new shortcuts, settings and limitations.
 
 ## How it's built
 
@@ -72,7 +72,8 @@ just raw arm64        # raw disk for ARM  -> output/image/disk.raw
 
 CI (`.github/workflows/build.yml`) builds amd64 on `ubuntu-24.04` and arm64 on
 `ubuntu-24.04-arm`, pushes `ghcr.io/<owner>/ferrite:latest` as a multi-arch image,
-and builds live installer ISOs for tags or a manual run with "Also build live installer ISOs".
+and signs the update before any installer work begins. See [Incremental updates](docs/updates.md)
+for update-only builds, cache behaviour and recovery of layered apps.
 
 ## Status (2026-12-13)
 
