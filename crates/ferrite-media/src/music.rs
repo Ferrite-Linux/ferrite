@@ -5,6 +5,9 @@ use ferrite_ui::theme::text;
 use ferrite_ui::{Color, FontWeight, Glyph, Image, Rect, Ui, space};
 
 use crate::{Media, clock};
+use std::path::Path;
+use std::process::Command;
+use std::sync::mpsc::{self, Receiver};
 
 /// The window: album art across the width, with the controls under it.
 pub const SIZE: (u32, u32) = (320, 500);
@@ -12,6 +15,64 @@ pub const SIZE: (u32, u32) = (320, 500);
 const MARGIN: f32 = 24.0;
 const BELOW: f32 = 204.0;
 const ART_RADIUS: f32 = 14.0;
+
+/// Decode the MP3 picture independently of mpv's one-frame video output.
+/// A missing picture or decoder leaves the usual mpv fallback in place.
+pub(super) fn read_cover(path: &Path) -> Option<Receiver<Image>> {
+    if !path.extension()?.eq_ignore_ascii_case("mp3") {
+        return None;
+    }
+    let path = path.to_owned();
+    let (tx, rx) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("mp3-cover".into())
+        .spawn(move || {
+            if path.is_file()
+                && let Some(img) = decode_cover(&path)
+            {
+                let _ = tx.send(img);
+            }
+        })
+        .ok()?;
+    Some(rx)
+}
+
+fn decode_cover(path: &Path) -> Option<Image> {
+    const SIDE: usize = 640;
+    let filter = format!("crop=min(iw\\,ih):min(iw\\,ih),scale={SIDE}:{SIDE}");
+    let out = Command::new("ffmpeg")
+        .args([
+            "-nostdin",
+            "-v",
+            "quiet",
+            "-protocol_whitelist",
+            "file",
+            "-f",
+            "mp3",
+            "-i",
+        ])
+        .arg(path)
+        .args([
+            "-map",
+            "0:v:0",
+            "-frames:v",
+            "1",
+            "-vf",
+            &filter,
+            "-pix_fmt",
+            "rgba",
+            "-f",
+            "rawvideo",
+            "pipe:1",
+        ])
+        .output()
+        .ok()?;
+    if !out.status.success() || out.stdout.len() != SIDE * SIDE * 4 {
+        return None;
+    }
+    let radius = ART_RADIUS * SIDE as f32 / (SIZE.0 as f32 - 2.0 * MARGIN);
+    Some(square(&out.stdout, SIDE, SIDE, radius))
+}
 
 /// The middle square of a `w`×`h` picture, with round corners.
 fn square(px: &[u8], w: usize, h: usize, radius: f32) -> Image {
@@ -31,7 +92,8 @@ fn square(px: &[u8], w: usize, h: usize, radius: f32) -> Image {
             let dy = (radius - fy).max(fy - (s - radius)).max(0.0);
             if dx > 0.0 && dy > 0.0 {
                 let cover = (radius - dx.hypot(dy) + 0.5).clamp(0.0, 1.0);
-                out[(y * side + x) * 4 + 3] = (cover * 255.0).round() as u8;
+                let alpha = &mut out[(y * side + x) * 4 + 3];
+                *alpha = (cover * *alpha as f32).round() as u8;
             }
         }
     }
@@ -79,9 +141,13 @@ impl Media {
         let cover = Rect::new(x, y, art, art);
         ui.shadow(cover, ART_RADIUS, ferrite_ui::elevation::MID);
         self.update_cover(art);
-        match &self.frame {
-            Some(img) if self.has_cover => ui.image(img, cover),
-            _ => {
+        match self
+            .embedded
+            .as_ref()
+            .or_else(|| self.frame.as_ref().filter(|_| self.has_cover))
+        {
+            Some(img) => ui.image(img, cover),
+            None => {
                 ui.fill(cover, ART_RADIUS, t.accent.mix(t.bg, 0.5));
                 let g = art * 0.4;
                 ui.glyph(Glyph::Music, cover.center(g, g), Color::hex(0xffffff));
@@ -281,6 +347,58 @@ fn button(ui: &mut Ui, id: &str, g: Glyph, r: Rect, size: f32, enabled: bool) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires FFmpeg with MP3 encoding"]
+    fn reads_embedded_mp3_art_without_a_video_player() {
+        let dir = std::env::temp_dir().join(format!("ferrite-art-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("song with spaces.MP3");
+        for (codec, version) in [("mjpeg", "3"), ("png", "4")] {
+            let status = Command::new("ffmpeg")
+                .args([
+                    "-nostdin",
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=duration=1",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=red:s=360x200",
+                    "-map",
+                    "0:a",
+                    "-map",
+                    "1:v",
+                    "-frames:v",
+                    "1",
+                    "-c:v",
+                    codec,
+                    "-disposition:v",
+                    "attached_pic",
+                    "-id3v2_version",
+                    version,
+                    "-metadata:s:v",
+                    "comment=Cover (front)",
+                    "-n",
+                ])
+                .arg(&path)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            let image = read_cover(&path)
+                .unwrap()
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap();
+            let center = (image.width * (image.height / 2) + image.width / 2) as usize * 4;
+            assert!(image.data[center] > 240 && image.data[center + 1] < 15);
+            assert_eq!(image.data[3], 0);
+            std::fs::remove_file(&path).unwrap();
+        }
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn cover_is_square_with_round_corners() {

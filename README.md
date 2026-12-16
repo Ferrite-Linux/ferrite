@@ -329,6 +329,8 @@ and other tools rely on it). Ferrite's own version is `FERRITE_VERSION` and `PRE
   firmware updates); screen recording (Super+Shift+R); trackpad gestures;
   signed images; Intel Wi-Fi and laptop sound firmware; Ctrl+A in text fields
 - [x] 0.4.1: compact portrait music player with the album art on top
+- [x] 0.4.2: Files opens smaller and empty folders safely, windows have a clean
+  top edge, and Media reads embedded MP3 artwork directly with FFmpeg
 - [ ] GRUB theme
 
 ## Repositories

@@ -511,7 +511,6 @@ impl App for Files {
         let t = ui.theme.clone();
         let (w, h) = (ui.width(), ui.area.h);
         let content = Rect::new(SIDEBAR, TOOLBAR, w - SIDEBAR, h - TOOLBAR - 28.0);
-        let vis = self.visible();
 
         // ---- keyboard ----
         if !ui.overlay_open() && self.dialog.is_none() {
@@ -536,7 +535,11 @@ impl App for Files {
             }
             if !typing {
                 if ui.input.ctrl('a') {
-                    self.selected = vis.iter().map(|&i| self.entries[i].path.clone()).collect();
+                    self.selected = self
+                        .visible()
+                        .iter()
+                        .map(|&i| self.entries[i].path.clone())
+                        .collect();
                 }
                 if ui.input.ctrl('c') || ui.input.ctrl('x') {
                     let sel = self.selection();
@@ -610,8 +613,9 @@ impl App for Files {
                 .into_iter()
                 .find(|(key, _)| ui.input.key(*key) && !(ui.input.mods.alt))
                 .map(|(_, s)| s);
-                if let Some(step) = step
-                    && !vis.is_empty()
+                if let Some((step, vis)) = step
+                    .map(|step| (step, self.visible()))
+                    .filter(|(_, vis)| !vis.is_empty())
                 {
                     let cur = self.anchor.and_then(|a| vis.iter().position(|&i| i == a));
                     let next = match cur {
@@ -638,7 +642,7 @@ impl App for Files {
         }
 
         // ---- content ----
-        self.draw_content(ui, content, &vis);
+        let count = self.draw_content(ui, content);
 
         // ---- toolbar ----
         let tb = Rect::new(SIDEBAR, 0.0, w - SIDEBAR, TOOLBAR);
@@ -760,11 +764,7 @@ impl App for Files {
                 }
             )
         } else {
-            format!(
-                "{} item{}",
-                vis.len(),
-                if vis.len() == 1 { "" } else { "s" }
-            )
+            format!("{} item{}", count, if count == 1 { "" } else { "s" })
         };
         let right = match self.dir() {
             Some(d) => free_space(d)
@@ -903,7 +903,7 @@ impl Files {
         }
     }
 
-    fn draw_content(&mut self, ui: &mut Ui, r: Rect, vis: &[usize]) {
+    fn draw_content(&mut self, ui: &mut Ui, r: Rect) -> usize {
         let t = ui.theme.clone();
         ui.fill(r, 0.0, t.bg);
         if self.loc == Location::Trash && !self.entries.is_empty() {
@@ -948,6 +948,8 @@ impl Files {
             0.0
         };
         let view = Rect::new(r.x, r.y + top_pad, r.w, r.h - top_pad);
+        // Keyboard navigation and Trash actions can both replace the entries.
+        let vis = self.visible();
         if vis.is_empty() {
             let (title, detail) = if !self.search.is_empty() {
                 ("No matches", "Nothing in this folder has that in its name.")
@@ -964,10 +966,12 @@ impl Files {
             };
             ui.scope(view.shrink(space::XXL), |ui| ui.empty_state(title, detail));
             self.background_clicks(ui, view);
-            return;
+            return 0;
         }
         let pad = space::L;
         let mut clicked_item = false;
+        // Keep indices valid until the last row or tile has been drawn.
+        let mut open = None;
         if self.grid {
             let cols = ((view.w - 2.0 * pad) / TILE.0).floor().max(1.0) as usize;
             let cw = (view.w - 2.0 * pad) / cols as f32;
@@ -992,7 +996,7 @@ impl Files {
                     TILE.0 - 8.0,
                     TILE.1 - 8.0,
                 );
-                clicked_item |= self.item(ui, i, tile, true);
+                clicked_item |= self.item(ui, i, tile, true, &mut open);
             }
             ui.clip_text(None);
             ui.scrollbar("files", view, content_h);
@@ -1013,7 +1017,7 @@ impl Files {
                 if rr.bottom() < list.y || rr.y > list.bottom() {
                     continue;
                 }
-                clicked_item |= self.item(ui, i, rr, false);
+                clicked_item |= self.item(ui, i, rr, false, &mut open);
             }
             ui.clip_text(None);
             ui.fill(hdr, 0.0, t.bg);
@@ -1058,9 +1062,12 @@ impl Files {
             }
             ui.scrollbar("files", list, content_h);
         }
-        if !clicked_item {
+        if let Some(path) = open {
+            self.open(&path);
+        } else if !clicked_item {
             self.background_clicks(ui, view);
         }
+        vis.len()
     }
 
     fn columns(&self, r: Rect) -> Vec<(&'static str, Sort, Rect)> {
@@ -1100,7 +1107,14 @@ impl Files {
     }
 
     /// One file, as a tile or a list row. Returns true if the pointer acted on it.
-    fn item(&mut self, ui: &mut Ui, i: usize, r: Rect, tile: bool) -> bool {
+    fn item(
+        &mut self,
+        ui: &mut Ui,
+        i: usize,
+        r: Rect,
+        tile: bool,
+        open: &mut Option<PathBuf>,
+    ) -> bool {
         let t = ui.theme.clone();
         let e = self.entries[i].clone();
         let selected = self.selected.contains(&e.path);
@@ -1134,7 +1148,7 @@ impl Files {
                 self.anchor = Some(i);
             }
             if ui.input.double_clicked() {
-                self.open(&e.path);
+                *open = Some(e.path.clone());
             }
         }
         if hovered && ui.input.secondary {
@@ -2074,4 +2088,72 @@ fn folder_hue(path: &Path) -> Option<(ferrite_ui::Hue, Glyph)> {
         "Templates" => (Hue::Slate, Glyph::File),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ferrite_ui::{Input, TextEngine, Theme, UiMemory, draw_frame};
+
+    #[test]
+    fn open_empty_downloads_and_return() {
+        let root = std::env::temp_dir().join(format!("ferrite-files-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let downloads = root.join("Downloads");
+        let pictures = root.join("Pictures");
+        std::fs::create_dir(&downloads).unwrap();
+        std::fs::create_dir(&pictures).unwrap();
+
+        let mut files = Files::new(root.clone());
+        let mut pixels = vec![0; 1100 * 700 * 4];
+        let mut text = TextEngine::new();
+        let mut mem = UiMemory::default();
+        let mut frame = |app: &mut Files, input: Input| {
+            draw_frame(
+                app,
+                &mut pixels,
+                1100,
+                700,
+                &mut text,
+                &input,
+                &mut mem,
+                &Theme::default(),
+            );
+        };
+        for grid in [true, false] {
+            files.grid = grid;
+            for keyboard in [false, true] {
+                assert_eq!(files.entries.len(), 2);
+                let input = if keyboard {
+                    files.selected.insert(downloads.clone());
+                    Input {
+                        keys: vec![Key::Enter],
+                        ..Input::default()
+                    }
+                } else {
+                    Input {
+                        pointer: Some((SIDEBAR + 60.0, TOOLBAR + 50.0)),
+                        pressed: true,
+                        clicks: 2,
+                        ..Input::default()
+                    }
+                };
+                frame(&mut files, input);
+                frame(&mut files, Input::default());
+                assert_eq!(files.dir(), Some(downloads.as_path()));
+                assert!(files.entries.is_empty() && files.selected.is_empty());
+                frame(
+                    &mut files,
+                    Input {
+                        keys: vec![Key::Backspace],
+                        ..Input::default()
+                    },
+                );
+                assert_eq!(files.dir(), Some(root.as_path()));
+            }
+        }
+        for dir in [downloads, pictures, root] {
+            std::fs::remove_dir(dir).unwrap();
+        }
+    }
 }

@@ -49,6 +49,8 @@ struct Media {
     has_video: bool,
     /// The music file has a cover (mpv shows it as a one-frame video).
     has_cover: bool,
+    embedded: Option<Image>,
+    cover_rx: Option<std::sync::mpsc::Receiver<Image>>,
     title: String,
 }
 
@@ -97,6 +99,8 @@ impl Media {
             muted: false,
             has_video: false,
             has_cover: false,
+            embedded: None,
+            cover_rx: None,
             title: String::new(),
         };
         match files.len() {
@@ -131,6 +135,11 @@ impl Media {
         };
         self.error = None;
         self.frame = None;
+        self.loaded = None;
+        self.has_cover = false;
+        self.embedded = None;
+        // Dropping the previous receiver discards late results after a skip.
+        self.cover_rx = music::read_cover(&p);
         self.title = p
             .file_stem()
             .map(|n| n.to_string_lossy().to_string())
@@ -231,17 +240,23 @@ impl App for Media {
             && !self.seeking
         {
             self.index += 1;
-            let next = self.playlist[self.index].to_string_lossy().to_string();
-            p.load(&next);
-            self.title = self.playlist[self.index]
-                .file_stem()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default();
-            self.frame = None;
+            self.play();
+            return true;
+        }
+        if let Some(rx) = &self.cover_rx {
+            match rx.try_recv() {
+                Ok(img) => {
+                    self.embedded = Some(img);
+                    self.cover_rx = None;
+                    redraw = true;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.cover_rx = None,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
         }
         let picture = p.int("dwidth").unwrap_or(0) > 0;
         self.has_video = picture && !music;
-        self.has_cover = picture && music;
+        self.has_cover = picture && music && self.loaded.is_some() && self.embedded.is_none();
         self.volume = p.double("volume").unwrap_or(100.0);
         self.muted = p.flag("mute").unwrap_or(false);
         if (pos - self.drawn_pos).abs() > 0.2 || dur != self.dur || paused != self.paused {
@@ -252,7 +267,8 @@ impl App for Media {
         self.paused = paused;
         // mpv doesn't say when a cover replaced the one before: draw it anew
         // for a moment after the song changed.
-        let new_cover = music && self.loaded.is_some_and(|l| l.elapsed().as_secs_f32() < 1.5);
+        let new_cover =
+            self.has_cover && self.loaded.is_some_and(|l| l.elapsed().as_secs_f32() < 1.5);
         if p.frame_ready() || new_cover {
             redraw = true;
             self.frame_size = (0, 0); // draw anew in frame()
