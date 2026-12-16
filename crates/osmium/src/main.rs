@@ -77,6 +77,9 @@ struct Running {
 
 struct Osmium {
     apps: Vec<Entry>,
+    results: (String, Vec<usize>),
+    groups: Vec<std::sync::Arc<[usize]>>,
+    picks: Vec<usize>,
     catalog_rx: Option<Receiver<Vec<Entry>>>,
     state: State,
     state_rx: Option<Receiver<State>>,
@@ -86,6 +89,7 @@ struct Osmium {
     icons: HashMap<PathBuf, Option<Image>>,
     queue: Vec<Job>,
     running: Option<Running>,
+    parallel: Option<Running>,
     /// Packages outside the catalogue matching the search.
     pkg_search: Option<(String, Option<PkgResult>)>,
     pkg_rx: Option<Receiver<PkgResult>>,
@@ -110,6 +114,9 @@ impl Osmium {
         });
         let mut o = Self {
             apps: Vec::new(),
+            results: Default::default(),
+            groups: vec![],
+            picks: vec![],
             catalog_rx: Some(rx),
             state: State::default(),
             state_rx: None,
@@ -119,6 +126,7 @@ impl Osmium {
             icons: HashMap::new(),
             queue: Vec::new(),
             running: None,
+            parallel: None,
             pkg_search: None,
             pkg_rx: None,
             updates: None,
@@ -173,36 +181,48 @@ impl Osmium {
         self.drivers_rx = Some(rx);
     }
 
+    fn active(&self) -> impl Iterator<Item = &Running> {
+        self.running.iter().chain(self.parallel.iter())
+    }
     fn enqueue(&mut self, job: Job) {
-        if self.queue.contains(&job) || self.running.as_ref().is_some_and(|r| r.job == job) {
+        if self.queue.contains(&job) || self.active().any(|r| r.job == job) {
+            return;
+        }
+        if let Job::InstallRpm(ids) | Job::InstallFlatpak(ids) = &job
+            && ids.iter().any(|id| self.busy_with(id))
+        {
             return;
         }
         self.queue.push(job);
         self.start_next();
     }
-
     fn start_next(&mut self) {
-        if self.running.is_some() || self.queue.is_empty() {
-            return;
+        while self.parallel.is_none() {
+            let Some(job) = Job::take_next(&mut self.queue, self.running.as_ref().map(|r| &r.job))
+            else {
+                break;
+            };
+            let (tx, rx) = channel();
+            let j = job.clone();
+            std::thread::spawn(move || backend::perform(j, tx));
+            let run = Running {
+                job,
+                rx,
+                line: String::new(),
+                fraction: None,
+                started: Instant::now(),
+            };
+            if self.running.is_none() {
+                self.running = Some(run)
+            } else {
+                self.parallel = Some(run)
+            }
         }
-        let job = self.queue.remove(0);
-        let (tx, rx) = channel();
-        let j = job.clone();
-        std::thread::spawn(move || backend::perform(j, tx));
-        self.running = Some(Running {
-            job,
-            rx,
-            line: String::new(),
-            fraction: None,
-            started: Instant::now(),
-        });
     }
 
     fn busy_with(&self, subject: &str) -> bool {
-        self.running
-            .as_ref()
-            .is_some_and(|r| r.job.subject() == Some(subject))
-            || self.queue.iter().any(|j| j.subject() == Some(subject))
+        self.active().any(|r| r.job.concerns(subject))
+            || self.queue.iter().any(|j| j.concerns(subject))
     }
 
     fn status(&self, a: &Entry) -> Status {
@@ -232,8 +252,8 @@ impl Osmium {
 
     fn install(&mut self, a: &Entry) {
         self.enqueue(match a.source {
-            Source::Fedora => Job::InstallRpm(a.package.clone()),
-            Source::Flathub => Job::InstallFlatpak(a.package.clone()),
+            Source::Fedora => Job::InstallRpm(vec![a.package.clone()]),
+            Source::Flathub => Job::InstallFlatpak(vec![a.package.clone()]),
         });
     }
 
@@ -287,6 +307,21 @@ impl Osmium {
             .clone()
     }
 
+    fn index_catalog(&mut self) {
+        self.results = Default::default();
+        self.picks = self.featured();
+        self.groups = CATEGORIES
+            .iter()
+            .map(|(_, cats)| {
+                self.apps
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, app)| catalog::in_category(app, cats))
+                    .map(|(i, _)| i)
+                    .collect()
+            })
+            .collect();
+    }
     fn featured(&self) -> Vec<usize> {
         let mut v = Vec::new();
         for f in FEATURED {
@@ -318,6 +353,7 @@ impl App for Osmium {
             && let Ok(apps) = rx.try_recv()
         {
             self.apps = apps;
+            self.index_catalog();
             self.catalog_rx = None;
             redraw = true;
         }
@@ -344,19 +380,50 @@ impl App for Osmium {
             self.drivers_rx = None;
             redraw = true;
         }
-        let mut finished = None;
-        if let Some(run) = &mut self.running {
-            while let Ok(p) = run.rx.try_recv() {
-                match p {
-                    Progress::Line(l) => run.line = l,
-                    Progress::Fraction(f) => run.fraction = Some(f),
-                    Progress::Done(r) => finished = Some((run.job.clone(), r)),
+        let mut finished = vec![];
+        for slot in [&mut self.running, &mut self.parallel] {
+            let Some(run) = slot else { continue };
+            let mut done = None;
+            loop {
+                match run.rx.try_recv() {
+                    Ok(Progress::Line(l)) => run.line = l,
+                    Ok(Progress::Fraction(f)) => run.fraction = Some(f),
+                    Ok(Progress::Done(r)) => {
+                        done = Some(r);
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) if !self.demo => {
+                        done = Some(Err("Package worker stopped.".into()));
+                        break;
+                    }
+                    Err(_) => break,
                 }
                 redraw = true;
             }
+            if let Some(result) = done {
+                redraw = true;
+                finished.push((slot.take().unwrap().job, result));
+            }
         }
-        if let Some((job, r)) = finished {
-            self.running = None;
+        if self.running.is_none() {
+            self.running = self.parallel.take();
+        }
+        let changed = !finished.is_empty();
+        for (job, r) in finished {
+            // Invalidate any snapshot taken before this install, so Open
+            // becomes usable immediately without waiting for rpm -qa.
+            if let Ok((_, restart)) = &r {
+                match &job {
+                    Job::InstallRpm(ids) => {
+                        self.state.layered.extend(ids.iter().cloned());
+                        if !restart {
+                            self.state.rpms.extend(ids.iter().cloned());
+                        }
+                    }
+                    Job::InstallFlatpak(ids) => self.state.flatpaks.extend(ids.iter().cloned()),
+                    _ => {}
+                }
+            }
             match (&job, r) {
                 (Job::CheckUpdates, Ok((m, _))) => self.updates = Some(Ok(m)),
                 (Job::CheckUpdates, Err(e)) => self.updates = Some(Err(e)),
@@ -374,14 +441,28 @@ impl App for Osmium {
                     self.updates = Some(Ok(m.clone()));
                     self.say(m, false);
                 }
-                (_, Ok((m, _))) => self.say(m, false),
-                (_, Err(e)) => self.say(e, true),
+                (_, Ok((m, _))) => {
+                    if !self.message.as_ref().is_some_and(|(_, error, _)| *error) {
+                        self.say(m, false);
+                    }
+                }
+                (_, Err(e)) => {
+                    if let Some(remaining) = job.remaining_after_missing(&e) {
+                        self.queue.insert(0, remaining);
+                    }
+                    self.say(e, true);
+                }
             }
             if matches!(job, Job::Driver(_) | Job::FirmwareUpdate) {
                 self.scan_drivers();
             }
-            self.refresh_state();
+        }
+        if changed {
+            self.state_rx = None;
             self.start_next();
+            if self.running.is_none() {
+                self.refresh_state();
+            }
         }
         if self
             .message
@@ -421,10 +502,8 @@ impl App for Osmium {
         match self.page.clone() {
             Page::Explore => self.explore(ui, content),
             Page::Category(i) => {
-                let (label, cats) = CATEGORIES[i];
-                let list: Vec<usize> = (0..self.apps.len())
-                    .filter(|&j| catalog::in_category(&self.apps[j], cats))
-                    .collect();
+                let label = CATEGORIES[i].0;
+                let list = self.groups.get(i).cloned().unwrap_or_default();
                 self.grid_page(ui, content, label, &format!("{} apps", list.len()), &list);
             }
             Page::Installed => self.installed(ui, content),
@@ -552,16 +631,22 @@ impl App for Osmium {
             ui.fill(r, 0.0, t.surface);
             ui.fill(Rect::new(r.x, r.y, r.w, 1.0), 0.0, t.separator);
             if let Some(run) = &self.running {
-                let label = run.job.label();
-                ui.draw_text(
+                let label = if let Some(other) = &self.parallel {
+                    format!("{} · {}", run.job.label(), other.job.label())
+                } else {
+                    run.job.label()
+                };
+                ui.text_in(
                     &format!("{label}…"),
-                    r.x + space::L,
-                    r.y + 8.0,
+                    Rect::new(r.x + space::L, r.y + 4., r.w - 260., 22.),
                     text::BODY,
                     FontWeight::Medium,
                     t.text,
+                    false,
                 );
-                let detail = if run.line.is_empty() {
+                let detail = if let Some(other) = &self.parallel {
+                    format!("{} · {}", run.line, other.line)
+                } else if run.line.is_empty() {
                     "Starting".to_string()
                 } else {
                     run.line.clone()
@@ -715,12 +800,10 @@ impl Osmium {
             return;
         }
         if !self.query.trim().is_empty() {
-            let results: Vec<usize> = {
-                let hits = catalog::search(&self.apps, &self.query);
-                hits.iter()
-                    .map(|h| self.apps.iter().position(|a| std::ptr::eq(a, *h)).unwrap())
-                    .collect()
-            };
+            if self.results.0 != self.query {
+                self.results = (self.query.clone(), catalog::search(&self.apps, &self.query));
+            }
+            let results = self.results.1.clone();
             let sub = match results.len() {
                 0 => "No apps match".to_string(),
                 1 => "1 app".to_string(),
@@ -851,7 +934,7 @@ impl Osmium {
             ui.clip_text(None);
             return;
         }
-        let featured = self.featured();
+        let featured = self.picks.clone();
         if !featured.is_empty() {
             ui.draw_text("Featured", x, y, text::TITLE3, FontWeight::Semibold, t.text);
             y += 36.0;
@@ -879,7 +962,7 @@ impl Osmium {
             Glyph::Book,
             Glyph::Gear,
         ];
-        for (i, (label, cats)) in CATEGORIES.iter().enumerate() {
+        for (i, (label, _)) in CATEGORIES.iter().enumerate() {
             let cr = Rect::new(
                 x + (i % cols) as f32 * (cw + space::M),
                 y + (i / cols) as f32 * (64.0 + space::M),
@@ -901,11 +984,7 @@ impl Osmium {
                 FontWeight::Semibold,
                 t.text,
             );
-            let n = self
-                .apps
-                .iter()
-                .filter(|a| catalog::in_category(a, cats))
-                .count();
+            let n = self.groups.get(i).map_or(0, |group| group.len());
             ui.draw_text(
                 &format!("{n} apps"),
                 cr.x + 56.0,
@@ -1034,7 +1113,7 @@ impl Osmium {
                             match st {
                                 Status::Available => {
                                     if ui.button_at("Install", br, ButtonKind::Secondary, true) {
-                                        self.enqueue(Job::InstallRpm(name.clone()));
+                                        self.enqueue(Job::InstallRpm(vec![name.clone()]));
                                     }
                                 }
                                 Status::Busy => ui.text_center(
@@ -1247,9 +1326,8 @@ impl Osmium {
             }
             Status::Busy => {
                 let label = self
-                    .running
-                    .as_ref()
-                    .filter(|r| r.job.subject() == Some(a.package.as_str()))
+                    .active()
+                    .find(|r| r.job.concerns(&a.package))
                     .map(|r| r.job.label())
                     .unwrap_or_else(|| "Waiting".into());
                 ui.draw_text(
@@ -1932,6 +2010,7 @@ fn demo() -> Osmium {
             Source::Fedora,
         ),
     ];
+    o.index_catalog();
     o.state.rpms.insert("firefox".into());
     o.state.layered.insert("firefox".into());
     o.state.layered.insert("htop".into());
@@ -1939,7 +2018,7 @@ fn demo() -> Osmium {
     o.state.image = "ghcr.io/ferrite/ferrite:45".into();
     o.queue.clear();
     o.running = Some(Running {
-        job: Job::InstallRpm("inkscape".into()),
+        job: Job::InstallRpm(vec!["inkscape".into()]),
         rx: channel().1,
         line: "Downloading 38.2 MB".into(),
         fraction: Some(0.3),

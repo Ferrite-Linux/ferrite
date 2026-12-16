@@ -322,7 +322,7 @@ fn find_icon(icons: &Path, origin: &str, width: u32, file: &str) -> Option<PathB
 }
 
 /// Match apps to a search: name first, then summary and keywords.
-pub fn search<'a>(apps: &'a [App], q: &str) -> Vec<&'a App> {
+pub fn search(apps: &[App], q: &str) -> Vec<usize> {
     let q = q.trim().to_lowercase();
     if q.is_empty() {
         return Vec::new();
@@ -333,19 +333,20 @@ pub fn search<'a>(apps: &'a [App], q: &str) -> Vec<&'a App> {
         .map(|d| d.alternatives)
         .unwrap_or_default();
     let words: Vec<&str> = q.split_whitespace().collect();
-    let mut scored: Vec<(u32, &App)> = apps
+    let mut scored: Vec<(u32, usize)> = apps
         .iter()
-        .filter_map(|a| {
+        .enumerate()
+        .filter_map(|(i, a)| {
             let name = a.name.to_lowercase();
             if name == q || a.package.eq_ignore_ascii_case(&q) {
-                return Some((10000, a));
+                return Some((10000, i));
             }
             if let Some(rank) = alternatives.iter().position(|term| {
                 name == *term
                     || name.starts_with(&format!("{term} "))
                     || a.package.eq_ignore_ascii_case(term)
             }) {
-                return Some((900 - rank as u32, a));
+                return Some((900 - rank as u32, i));
             }
             let mut score = 0;
             for w in &words {
@@ -366,10 +367,13 @@ pub fn search<'a>(apps: &'a [App], q: &str) -> Vec<&'a App> {
                 };
                 score += s;
             }
-            Some((score, a))
+            Some((score, i))
         })
         .collect();
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
+    scored.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| apps[a.1].name.cmp(&apps[b.1].name))
+    });
     scored.into_iter().map(|(_, a)| a).take(200).collect()
 }
 
@@ -403,7 +407,7 @@ fn alternatives_follow_exact_names() {
     let names = |q: &str| {
         search(&apps, q)
             .iter()
-            .map(|a| a.name.as_str())
+            .map(|&i| apps[i].name.as_str())
             .collect::<Vec<_>>()
     };
     assert_eq!(names("Photoshop"), ["Photoshop", "GIMP", "Krita"]);

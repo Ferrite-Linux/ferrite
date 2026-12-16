@@ -16,12 +16,12 @@ pub const FLATHUB_URL: &str = "https://dl.flathub.org/repo/flathub.flatpakrepo";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Job {
-    InstallRpm(String),
+    InstallRpm(Vec<String>),
     RemoveRpm {
         name: String,
         layered: bool,
     },
-    InstallFlatpak(String),
+    InstallFlatpak(Vec<String>),
     RemoveFlatpak(String),
     /// Add Flathub for this user and fetch its catalogue.
     SetUpFlathub,
@@ -38,7 +38,9 @@ pub enum Job {
 impl Job {
     pub fn label(&self) -> String {
         match self {
-            Job::InstallRpm(n) | Job::InstallFlatpak(n) => format!("Installing {n}"),
+            Job::InstallRpm(n) | Job::InstallFlatpak(n) => {
+                format!("Installing {}", install_label(n))
+            }
             Job::RemoveRpm { name, .. } | Job::RemoveFlatpak(name) => format!("Removing {name}"),
             Job::SetUpFlathub => "Adding Flathub".into(),
             Job::Rollback(_) => "Preparing previous system".into(),
@@ -49,13 +51,84 @@ impl Job {
         }
     }
 
-    /// The package or app this job is about.
-    pub fn subject(&self) -> Option<&str> {
+    pub fn concerns(&self, package: &str) -> bool {
         match self {
-            Job::InstallRpm(n) | Job::InstallFlatpak(n) | Job::RemoveFlatpak(n) => Some(n),
-            Job::RemoveRpm { name, .. } => Some(name),
-            _ => None,
+            Self::InstallRpm(ids) | Self::InstallFlatpak(ids) => ids.iter().any(|id| id == package),
+            Self::RemoveRpm { name, .. } | Self::RemoveFlatpak(name) => name == package,
+            _ => false,
         }
+    }
+
+    /// A missing catalogue entry aborts resolution before installation. Only
+    /// retry the remaining requested IDs on this specific failure. Never retry
+    /// cancellations, policy denials, offline errors or partial deployments.
+    pub fn remaining_after_missing(&self, message: &str) -> Option<Self> {
+        let ids = match self {
+            Self::InstallRpm(ids) | Self::InstallFlatpak(ids) => ids,
+            _ => return None,
+        };
+        let missing = message
+            .strip_prefix("Nothing matches ")
+            .and_then(|s| s.strip_suffix(" in remote flathub"))
+            .or_else(|| message.strip_prefix("Packages not found: "))
+            .or_else(|| message.strip_prefix("Package not found: "))?;
+        let left: Vec<_> = ids
+            .iter()
+            .filter(|id| !missing.split(", ").any(|name| name == id.as_str()))
+            .cloned()
+            .collect();
+        (!left.is_empty() && left.len() < ids.len()).then_some({
+            if matches!(self, Self::InstallRpm(_)) {
+                Self::InstallRpm(left)
+            } else {
+                Self::InstallFlatpak(left)
+            }
+        })
+    }
+
+    pub fn independent(&self, other: &Self) -> bool {
+        matches!(
+            (self, other),
+            (Self::InstallRpm(_), Self::InstallFlatpak(_))
+                | (Self::InstallFlatpak(_), Self::InstallRpm(_))
+        )
+    }
+
+    /// Keep one writer per package manager, and never cross an update,
+    /// removal, driver or authentication boundary.
+    pub fn take_next(queue: &mut Vec<Job>, active: Option<&Job>) -> Option<Self> {
+        let mut index = match active {
+            Some(current) => queue
+                .iter()
+                .take_while(|j| matches!(j, Self::InstallRpm(_) | Self::InstallFlatpak(_)))
+                .position(|j| current.independent(j))?,
+            None if queue.is_empty() => return None,
+            None => 0,
+        };
+        let mut job = queue.remove(index);
+        while let Some(next) = queue.get(index) {
+            if job.independent(next) {
+                index += 1;
+                continue;
+            }
+            match (&mut job, next) {
+                (Self::InstallRpm(ids), Self::InstallRpm(more))
+                | (Self::InstallFlatpak(ids), Self::InstallFlatpak(more))
+                    if ids.len() + more.len() <= 16 =>
+                {
+                    ids.extend_from_slice(more)
+                }
+                _ => break,
+            }
+            queue.remove(index);
+        }
+        Some(job)
+    }
+}
+fn install_label(ids: &[String]) -> String {
+    match ids {
+        [only] => only.clone(),
+        _ => format!("{} apps", ids.len()),
     }
 }
 
@@ -280,7 +353,7 @@ fn reason(lines: &[String]) -> String {
 
 pub fn perform(job: Job, tx: Sender<Progress>) {
     let result = match &job {
-        Job::InstallRpm(name) => {
+        Job::InstallRpm(ids) => {
             // Straight onto the running system. Only when a new image is
             // already deployed (after `rpm-ostree upgrade` by hand) can the
             // package wait for the restart.
@@ -289,15 +362,15 @@ pub fn perform(job: Job, tx: Sender<Progress>) {
             if live {
                 args.push("--apply-live");
             }
-            args.push(name);
+            args.extend(ids.iter().map(String::as_str));
             let (ok, lines) = run(&tx, "rpm-ostree", &args);
             if !ok {
                 Err(reason(&lines))
             } else if live {
-                Ok((format!("{name} is installed."), false))
+                Ok((format!("Installed {}.", install_label(ids)), false))
             } else {
                 Ok((
-                    format!("{name} is installed. Restart to start using it."),
+                    format!("Installed {}. Restart to finish.", install_label(ids)),
                     true,
                 ))
             }
@@ -365,25 +438,38 @@ pub fn perform(job: Job, tx: Sender<Progress>) {
                 }
             }
         }
-        Job::InstallFlatpak(id) => {
-            let _ = run(
-                &tx,
-                "flatpak",
-                &[
-                    "remote-add",
-                    "--user",
-                    "--if-not-exists",
-                    "flathub",
-                    FLATHUB_URL,
-                ],
-            );
-            let (ok, lines) = run(
-                &tx,
-                "flatpak",
-                &["install", "--user", "-y", "--noninteractive", "flathub", id],
-            );
+        Job::InstallFlatpak(ids) => {
+            // A Flathub entry comes from its local appstream checkout. Avoid
+            // fetching the .flatpakrepo descriptor again for every app.
+            let mut args = vec!["install", "--user", "-y", "--noninteractive", "flathub"];
+            args.extend(ids.iter().map(String::as_str));
+            let (mut ok, mut lines) = run(&tx, "flatpak", &args);
+            if !ok
+                && lines.iter().any(|s| {
+                    s.contains("No remote refs found for")
+                        || s.contains("No remote named")
+                        || s.contains("Remote \"flathub\" not found")
+                })
+            {
+                let added = run(
+                    &tx,
+                    "flatpak",
+                    &[
+                        "remote-add",
+                        "--user",
+                        "--if-not-exists",
+                        "flathub",
+                        FLATHUB_URL,
+                    ],
+                );
+                (ok, lines) = if added.0 {
+                    run(&tx, "flatpak", &args)
+                } else {
+                    added
+                };
+            }
             if ok {
-                Ok((format!("{id} is installed."), false))
+                Ok((format!("Installed {}.", install_label(ids)), false))
             } else {
                 Err(reason(&lines))
             }
@@ -713,4 +799,88 @@ pub fn search_packages(q: &str) -> Result<Vec<(String, String)>, String> {
     v.sort_by_key(|(n, _)| (n.ends_with("-devel") || n.contains("-debug"), n.len()));
     v.truncate(300);
     Ok(v)
+}
+
+#[cfg(test)]
+mod scheduler {
+    use super::*;
+    fn rpm(n: &str) -> Job {
+        Job::InstallRpm(vec![n.into()])
+    }
+    fn flat(n: &str) -> Job {
+        Job::InstallFlatpak(vec![n.into()])
+    }
+    #[test]
+    fn interleaved_apps_share_two_transactions() {
+        let mut q = vec![
+            rpm("a"),
+            flat("b"),
+            rpm("c"),
+            flat("d"),
+            Job::Update,
+            rpm("e"),
+        ];
+        let first = Job::take_next(&mut q, None).unwrap();
+        assert_eq!(first, Job::InstallRpm(vec!["a".into(), "c".into()]));
+        assert_eq!(
+            Job::take_next(&mut q, Some(&first)),
+            Some(Job::InstallFlatpak(vec!["b".into(), "d".into()]))
+        );
+        assert_eq!(q, vec![Job::Update, rpm("e")]);
+    }
+
+    #[test]
+    fn one_writer_per_backend() {
+        let mut q = vec![
+            rpm("B"),
+            rpm("C"),
+            flat("Y"),
+            flat("Z"),
+            Job::Update,
+            flat("W"),
+        ];
+        let f = Job::take_next(&mut q, Some(&rpm("A"))).unwrap();
+        assert_eq!(f, Job::InstallFlatpak(vec!["Y".into(), "Z".into()]));
+        assert!(f.concerns("Z"));
+        assert_eq!(Job::take_next(&mut q, Some(&rpm("A"))), None);
+        assert_eq!(
+            Job::take_next(&mut q, Some(&f)),
+            Some(Job::InstallRpm(vec!["B".into(), "C".into()]))
+        );
+        assert_eq!(Job::take_next(&mut q, Some(&f)), None);
+        assert_eq!(Job::take_next(&mut q, None), Some(Job::Update));
+        assert_eq!(q, vec![flat("W")]);
+    }
+    #[test]
+    fn missing_package_does_not_block_others() {
+        let job = Job::InstallFlatpak(vec!["A".into(), "B".into()]);
+        assert_eq!(
+            job.remaining_after_missing("Nothing matches A in remote flathub"),
+            Some(flat("B"))
+        );
+        for error in [
+            "Permission denied",
+            "cancelled",
+            "Nothing matches OTHER in remote flathub",
+            "I/O error",
+        ] {
+            assert_eq!(job.remaining_after_missing(error), None);
+        }
+        let job = Job::InstallRpm(vec!["a".into(), "b".into(), "c".into()]);
+        assert_eq!(
+            job.remaining_after_missing("Packages not found: a, c"),
+            Some(rpm("b"))
+        );
+    }
+
+    #[test]
+    fn barriers_and_batch_limit() {
+        let mut q = vec![flat("A"), Job::RemoveFlatpak("Z".into()), rpm("B")];
+        assert_eq!(Job::take_next(&mut q, Some(&flat("X"))), None);
+        assert_eq!(Job::take_next(&mut q, Some(&Job::Update)), None);
+        let mut q = (0..17).map(|i| rpm(&format!("pkg{i}"))).collect();
+        let batch = Job::take_next(&mut q, None).unwrap();
+        assert!(batch.concerns("pkg15"));
+        assert_eq!(q, vec![rpm("pkg16")]);
+    }
 }

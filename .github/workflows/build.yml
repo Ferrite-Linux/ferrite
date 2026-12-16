@@ -122,8 +122,8 @@ jobs:
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false --title "Ferrite Home $TAG" --notes-file docs/preview-release.md out/*
             exit 0
           fi
-          if [[ "$TAG" == v0.5.0 ]]; then
-            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --latest --title "Ferrite 0.5.0 Home" --notes-file docs/release-0.5.0.md out/*
+          if [[ -f "docs/release-${TAG#v}.md" ]]; then
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --latest --title "Ferrite ${TAG#v} Home" --notes-file "docs/release-${TAG#v}.md" out/*
             exit 0
           fi
           cat > notes.md <<NOTES
