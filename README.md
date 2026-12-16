@@ -3,10 +3,14 @@
 A Linux distribution built on Fedora. Fedora supplies the base (kernel, systemd,
 dnf, drivers). Ferrite adds a Rust desktop and small integration helpers.
 
-[Ferrite 0.5 Home preview](docs/home-preview.md) is a full desktop for **x86_64** and **aarch64**: its own Wayland
+[Ferrite 0.5 Home](docs/home.md) is a full desktop for **x86_64** and **aarch64**: its own Wayland
 compositor and shell, login screen, installer, Settings, software centre and
 everyday apps, with a dark and a light style, colourful wallpapers and icons,
 and the Fe hexagon from the boot splash to the desktop.
+
+## Updating to 0.5.0
+
+Open **Osmium → Updates**, check for updates, download the system image and restart. Existing installations on the stable channel keep their current desktop layout. See the [Home guide](docs/home.md) for new shortcuts, settings and limitations.
 
 ## How it's built
 

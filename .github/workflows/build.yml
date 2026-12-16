@@ -35,6 +35,8 @@ jobs:
       - run: cargo test --workspace
 
   image:
+    # A release commit pushed atomically with its tag is built by the tag run.
+    if: github.ref != 'refs/heads/main' || github.event_name != 'push' || !contains(github.event.head_commit.message, '[build from tag]')
     # Starts with the Rust checks, not after them; nothing is published
     # (manifest, release) unless both pass.
     strategy:
@@ -90,7 +92,7 @@ jobs:
 
   release:
     # A version tag (v0.2.0) publishes a GitHub release with both ISOs.
-    needs: [rust, image]
+    needs: [rust, image, manifest]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     permissions: { contents: write }
@@ -118,6 +120,10 @@ jobs:
         run: |
           if [[ "$TAG" == *-preview.* ]]; then
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false --title "Ferrite Home $TAG" --notes-file docs/preview-release.md out/*
+            exit 0
+          fi
+          if [[ "$TAG" == v0.5.0 ]]; then
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --latest --title "Ferrite 0.5.0 Home" --notes-file docs/release-0.5.0.md out/*
             exit 0
           fi
           cat > notes.md <<NOTES
@@ -174,4 +180,7 @@ jobs:
         run: podman manifest push --all ferrite docker://$IMAGE:preview
       - name: Publish :latest
         if: github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/') && !contains(github.ref, '-preview.'))
-        run: podman manifest push --all ferrite docker://$IMAGE:latest
+        run: |
+          test -n "$COSIGN_PRIVATE_KEY" || { echo "Refusing an unsigned stable update"; exit 1; }
+          podman manifest push --all --digestfile stable-digest ferrite docker://$IMAGE:latest
+          test "$(cat stable-digest)" = "$DIGEST"
