@@ -69,21 +69,25 @@ cp "$gcd"  "$iso/EFI/BOOT/grub$efi.efi"
 args="root=live:CDLABEL=$LABEL rd.live.image rd.live.overlay.overlayfs=1"
 cat > "$iso/EFI/BOOT/grub.cfg" <<GRUB
 set default=0
-set timeout=5
+set timeout=8
+set menu_color_normal=light-gray/black
+set menu_color_highlight=black/light-cyan
+set color_normal=white/black
+set color_highlight=black/light-cyan
 insmod all_video
 set gfxpayload=keep
 search --no-floppy --set=root -l '$LABEL'
 
-menuentry 'Install Ferrite' {
+menuentry 'Ferrite Home    |    Start installer' {
     # Serial console left out: with one, plymouth shows text instead of the splash.
     linux /images/vmlinuz $args rhgb quiet plymouth.ignore-serial-consoles
     initrd /images/initramfs.img
 }
-menuentry 'Install Ferrite (show boot messages)' {
+menuentry 'Diagnostics     |    Show boot messages' {
     linux /images/vmlinuz $args console=$console console=tty0
     initrd /images/initramfs.img
 }
-menuentry 'Troubleshooting: text console only' {
+menuentry 'Recovery        |    Text console' {
     linux /images/vmlinuz $args console=$console console=tty0 systemd.unit=multi-user.target
     initrd /images/initramfs.img
 }

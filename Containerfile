@@ -1,4 +1,4 @@
-# Ferrite: a Fedora-based OS where everything we add is written in Rust.
+# Ferrite: a Fedora-based OS with a Rust desktop.
 # Built as a bootable container (bootc). Same file builds x86_64 and aarch64:
 #   podman build --platform linux/amd64 ...   /   --platform linux/arm64 ...
 ARG FEDORA_VERSION=45
@@ -31,8 +31,8 @@ ARG FEDORA_VERSION
 
 LABEL org.opencontainers.image.title="Ferrite" \
       org.opencontainers.image.description="Ferrite OS - Fedora base, Rust userland on top" \
-      org.opencontainers.image.version="0.4.2" \
-      version="0.4.2" \
+      org.opencontainers.image.version="0.5.0-preview.1" \
+      version="0.5.0-preview.1" \
       org.opencontainers.image.source="https://github.com/Ferrite-Linux/ferrite" \
       org.opencontainers.image.licenses="MIT OR Apache-2.0" \
       containers.bootc=1
@@ -69,7 +69,7 @@ RUN dnf -y install --setopt=install_weak_deps=False \
 # reader's voice, Flathub (Osmium) and libmpv (Media).
 RUN dnf -y install --setopt=install_weak_deps=False \
         pipewire pipewire-pulseaudio pipewire-alsa wireplumber \
-        bluez \
+        bluez pipewire-utils python3-gobject gvfs-smb gvfs-fuse avahi avahi-tools cryptsetup \
         cups cups-filters sane-backends sane-airscan \
         upower power-profiles-daemon \
         udisks2 accountsservice xdg-user-dirs \
@@ -129,7 +129,7 @@ RUN sed -i "s/@FEDORA_VERSION@/${FEDORA_VERSION}/g" /usr/lib/os-release \
  && chmod 0644 /etc/profile.d/ferrite-greeting.sh \
  && systemctl enable ferrite-firstboot.service greetd.service ferrite-usage.timer ferrite-update.timer \
         fwupd-refresh.timer \
-       bluetooth.service cups.socket \
+       bluetooth.service cups.socket avahi-daemon.service \
  && systemctl mask bootc-fetch-apply-updates.timer \
  && ln -sf ../usr/lib/system-release /etc/system-release \
  && systemctl set-default graphical.target
@@ -138,6 +138,7 @@ RUN sed -i "s/@FEDORA_VERSION@/${FEDORA_VERSION}/g" /usr/lib/os-release \
 # Its password prompt (disk unlock) reuses the spinner theme's dialog images.
 RUN for f in bullet capslock entry keyboard keymap-render lock; do \
         cp "/usr/share/plymouth/themes/spinner/$f.png" /usr/share/plymouth/themes/ferrite/; done \
+ && printf 'add_dracutmodules+=" crypt "\n' > /usr/lib/dracut/dracut.conf.d/60-ferrite-crypt.conf \
  && plymouth-set-default-theme ferrite \
  && kver=$(cd /usr/lib/modules && echo *) \
  && dracut --no-hostonly --reproducible -f "/usr/lib/modules/$kver/initramfs.img" "$kver" \

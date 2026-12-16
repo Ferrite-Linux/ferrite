@@ -3,6 +3,7 @@
 mod drives;
 mod find;
 mod navigation;
+mod network;
 mod preview;
 mod thumbs;
 
@@ -52,6 +53,7 @@ enum Location {
 enum Dialog {
     Preview(preview::Preview),
     Find(find::Find),
+    Network(network::Network),
     Rename {
         path: PathBuf,
         name: String,
@@ -471,6 +473,9 @@ impl App for Files {
 
     fn poll(&mut self) -> bool {
         let mut redraw = self.thumbs.poll();
+        if let Some(Dialog::Network(n)) = &mut self.dialog {
+            redraw |= n.poll();
+        }
         if let Some(Dialog::Find(find)) = &mut self.dialog {
             redraw |= find.poll();
         }
@@ -877,7 +882,7 @@ impl Files {
         ui.fill(Rect::new(r.right() - 1.0, 0.0, 1.0, r.h), 0.0, t.separator);
         let sidebar_h = space::M
             + 44.
-            + (places().len() + self.bookmarks.len() + self.drives.len() + 2) as f32 * 36.
+            + (places().len() + self.bookmarks.len() + self.drives.len() + 3) as f32 * 36.
             + space::M
             + 24.
             + if self.bookmarks.is_empty() { 0. } else { 24. };
@@ -906,6 +911,16 @@ impl Files {
             }
             y += 36.0;
         }
+        if ui.sidebar_item(
+            "network",
+            Glyph::Wifi,
+            "Network",
+            Rect::new(ix, y, iw, 34.),
+            false,
+        ) {
+            self.dialog = Some(Dialog::Network(network::Network::new()));
+        }
+        y += 36.;
         if ui.sidebar_item(
             "place:trash",
             Glyph::Trash,
@@ -1725,6 +1740,13 @@ impl Files {
         };
         let mut keep = true;
         match &mut dialog {
+            Dialog::Network(net) => {
+                let (closed, path) = net.show(ui);
+                keep = !closed;
+                if let Some(p) = path {
+                    self.go(Location::Dir(p));
+                }
+            }
             Dialog::Find(find) => {
                 let (closed, path) = find.show(ui);
                 keep = !closed;

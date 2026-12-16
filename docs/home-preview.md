@@ -1,6 +1,6 @@
 # Ferrite 0.5 Home preview
 
-The development branch starts at v0.4.2 and keeps that version number until release preparation. The 0.4.2 installers do not contain the preview.
+Use a disposable UEFI VM with a dedicated blank virtual disk. This build follows the preview channel. Keep stable installations on 0.4.2.
 
 ## Try it
 
@@ -24,10 +24,19 @@ Search runs locally using cosine similarity over sparse English concept vectors 
 
 Welcome copies ordinary files into a new numbered folder on an already mounted destination. Keep Settings open until completion. Use a separate drive and verify the copy. A failed transfer can leave a partial folder. The copy skips links and special files and does not preserve ownership, modes or timestamps. Restoring this way creates a separate copy.
 
-## Before publishing 0.5
+## New in preview 1
+
+- In Welcome, select a source and destination and choose **Back up daily**. A user timer runs at midnight or catches up at sign-in. Each version is a complete copy. Keep the destination connected, monitor free space and remove unneeded copies manually. Stop the schedule before changing drives. A missing marker stops the job. Copies remain unencrypted unless the destination itself is encrypted.
+- Export bookmarks as HTML in your old browser. Import the file in Welcome. The local collection opens in Firefox. Use its HTML import command to add the saved links to your profile. The collection keeps the first title for each HTTP or HTTPS address and flattens folders.
+- Files → Network discovers local SMB servers via DNS-SD. Select a share or enter its address. Guest access is required. Password-protected shares are outside this preview.
+- Settings → Sound enables notification chimes. Do Not Disturb silences them. Workspace changes animate incoming windows together unless reduced motion is enabled.
+- The UEFI installer has a revised boot menu. Protection defaults on and checks for existing partitions, filesystem signatures and mounts. Dual boot uses two drives with separate EFI partitions and the firmware boot picker. There is no partition resizing or shared EFI setup.
+- The LUKS2 experiment requires a disposable blank disk and the boot argument `ferrite.test_luks=1`. The initial password unlocks root. Changing your login password leaves the original disk passphrase unchanged. Boot and EFI remain unencrypted. No separate recovery key is generated. Do not use for real data.
+
+## Before publishing stable 0.5
 
 - Test on a disposable installed VM with multiple system images. Verify authentication cancellation, a pending update, a rollback, a reboot and a return to the newer image.
 - Test on hardware with and without power profiles, small displays and different scale factors. Check media control handoff with multiple players.
 - Try a disconnected backup drive, a full destination and a large file tree. Test restoring independently before relying on backups.
-- Keep scheduled versioned backups, browser bookmark migration, network share discovery, system sounds, workspace transitions and boot menu styling on the roadmap.
-- Develop side-by-side installation and disk encryption separately. Validate partition preservation, recovery and booting both operating systems using disposable disks before enabling either option.
+- Verify guest networking, import into a real browser profile, multi-day backup scheduling and low-space behavior.
+- Validate disk preservation and encrypted boot in disposable machines. Keep same-disk dual boot and encryption recovery work separate until tested.

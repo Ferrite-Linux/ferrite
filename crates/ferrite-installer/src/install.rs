@@ -27,6 +27,9 @@ pub const STEPS: [&str; 4] = [
 #[derive(Clone, Debug)]
 pub struct Plan {
     pub disk: String,
+    pub blank: bool,
+    pub encrypted: bool,
+    pub sequence: Option<u64>,
     /// Image to install, in this system's container storage.
     pub source_image: String,
     /// Image the installed system will update from.
@@ -81,6 +84,18 @@ fn install(plan: &Plan, tx: &Sender<Progress>) -> Result<(), String> {
     };
 
     tx.send(Progress::Step(0)).ok();
+    if plan.sequence.is_none()
+        || super::disks::sequence(&plan.disk) != plan.sequence
+        || !super::disks::list()?.iter().any(|d| d.path == plan.disk)
+    {
+        return Err("The disk changed or is no longer available. Start again.".into());
+    }
+    if plan.blank {
+        super::disks::check_blank(&plan.disk, plan.sequence)?;
+    }
+    if (plan.blank || plan.encrypted) && !plan.source_image.starts_with("oci:") {
+        return Err("This option requires the live installer.".into());
+    }
     let write_cmd = if let Some(dir) = plan.source_image.strip_prefix("oci:") {
         // Live ISO: the payload is an OCI layout on the install media. Run the
         // live system's own bootc on it directly; nothing is copied to RAM.
@@ -89,8 +104,15 @@ fn install(plan: &Plan, tx: &Sender<Progress>) -> Result<(), String> {
                 "The Ferrite image is missing from the install media ({dir})."
             ));
         }
+        if plan.encrypted {
+            return super::encrypted::install(plan, tx);
+        }
         let mut c = Command::new("bootc");
-        c.args(["install", "to-disk", "--wipe", "--skip-fetch-check"])
+        c.args(["install", "to-disk"]);
+        if !plan.blank {
+            c.arg("--wipe");
+        }
+        c.arg("--skip-fetch-check")
             .args(["--source-imgref", &plan.source_image])
             .args(["--target-imgref", &plan.target_image])
             .arg(&plan.disk);
@@ -149,7 +171,7 @@ fn install(plan: &Plan, tx: &Sender<Progress>) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_of(prog: &str, args: &[&str]) -> Command {
+pub(super) fn cmd_of(prog: &str, args: &[&str]) -> Command {
     let mut c = Command::new(prog);
     c.args(args);
     c
@@ -157,7 +179,7 @@ fn cmd_of(prog: &str, args: &[&str]) -> Command {
 
 /// Run a command, forwarding each output line to `log`. Fails with the last
 /// lines of output if the command fails.
-fn run_logged(mut cmd: Command, log: &impl Fn(String)) -> Result<(), String> {
+pub(super) fn run_logged(mut cmd: Command, log: &impl Fn(String)) -> Result<(), String> {
     let desc = format!("{:?}", cmd.get_program());
     log(format!(
         "$ {} {}",
@@ -270,7 +292,7 @@ fn canonical_crypt(hash: &str) -> String {
     parts.join("$")
 }
 
-fn write_config(plan: &Plan, root: &Path) -> Result<(), String> {
+pub(super) fn write_config(plan: &Plan, root: &Path) -> Result<(), String> {
     let etc = deployment_etc(root)?;
     let fb = FirstBoot {
         username: &plan.username,

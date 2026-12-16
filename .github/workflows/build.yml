@@ -66,9 +66,11 @@ jobs:
       - name: Build live installer ISO
         if: (github.event_name == 'workflow_dispatch' && inputs.iso) || startsWith(github.ref, 'refs/tags/')
         run: |
-          # Payload is tagged :latest so installed systems track the multi-arch :latest
+          # Local tag is for assembling the ISO. Preview installs track their own channel.
+          channel=latest
+          if [[ "$GITHUB_REF" == *-preview.* ]]; then channel=preview; fi
           sudo podman tag $IMAGE:${{ github.sha }}-${{ matrix.arch }} $IMAGE:latest
-          sed -i "s#^TARGET_IMAGE=.*#TARGET_IMAGE=$IMAGE:latest#" live_files/usr/lib/ferrite/installer.conf
+          sed -i "s#^TARGET_IMAGE=.*#TARGET_IMAGE=$IMAGE:$channel#" live_files/usr/lib/ferrite/installer.conf
           sudo podman build -f Containerfile.live --build-arg BASE=$IMAGE:latest \
             -t localhost/ferrite-live:${{ matrix.arch }} .
           mkdir -p output
@@ -93,6 +95,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions: { contents: write }
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: isos, merge-multiple: true }
       - name: Split ISOs over GitHub's 2 GiB file limit, checksums
@@ -113,6 +116,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          if [[ "$TAG" == *-preview.* ]]; then
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false --title "Ferrite Home $TAG" --notes-file docs/preview-release.md out/*
+            exit 0
+          fi
           cat > notes.md <<NOTES
           Ferrite $TAG installer ISOs (UEFI) for x86_64 and aarch64.
 
@@ -162,5 +169,9 @@ jobs:
       - name: Not signed
         if: env.COSIGN_PRIVATE_KEY == ''
         run: echo "::warning::COSIGN_PRIVATE_KEY is not set; the image is not signed."
+      - name: Publish :preview
+        if: contains(github.ref, '-preview.')
+        run: podman manifest push --all ferrite docker://$IMAGE:preview
       - name: Publish :latest
+        if: github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/') && !contains(github.ref, '-preview.'))
         run: podman manifest push --all ferrite docker://$IMAGE:latest

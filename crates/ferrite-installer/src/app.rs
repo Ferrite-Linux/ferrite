@@ -41,6 +41,9 @@ pub struct Installer {
     pub config: Config,
     pub disks: Result<Vec<Disk>, String>,
     pub selected: Option<usize>,
+    blank: bool,
+    encrypted: bool,
+    sequences: Vec<Option<u64>>,
     pub full_name: String,
     pub username: String,
     username_edited: bool,
@@ -61,6 +64,9 @@ impl Installer {
             config,
             disks: Ok(Vec::new()),
             selected: None,
+            blank: true,
+            encrypted: false,
+            sequences: vec![],
             full_name: String::new(),
             username: String::new(),
             username_edited: false,
@@ -77,6 +83,12 @@ impl Installer {
 
     pub fn refresh_disks(&mut self) {
         self.disks = disks::list();
+        self.sequences = self
+            .disks
+            .iter()
+            .flatten()
+            .map(|d| disks::sequence(&d.path))
+            .collect();
         self.selected = match &self.disks {
             Ok(d) if d.len() == 1 => Some(0),
             _ => None,
@@ -146,6 +158,11 @@ impl Installer {
         let Some(disk) = self.disk() else { return };
         let plan = Plan {
             disk: disk.path.clone(),
+            blank: self.blank,
+            encrypted: self.encrypted,
+            sequence: self
+                .selected
+                .and_then(|i| self.sequences.get(i).copied().flatten()),
             source_image: self.config.source_image.clone(),
             target_image: self.config.target_image.clone(),
             username: self.username.clone(),
@@ -299,8 +316,14 @@ impl ferrite_ui::App for Installer {
                 ui.scope(content, |ui| {
                     ui.page_header(
                         "Where should Ferrite go?",
-                        "Ferrite uses the whole disk. Everything on it is erased.",
+                        "Use a separate blank disk for dual boot. Choose the OS in your UEFI boot menu.",
                     );
+                    ui.group("layout",|ui|{
+                        if ui.switch_row("Protect existing systems","Only allow a separate blank disk. Turn off to erase a disk.",&mut self.blank) && !self.blank {self.encrypted=false;}
+                        if self.blank && crate::encrypted::available(){
+                            ui.switch_row("Encrypt system and data · test","LUKS2 uses your initial login password. Keep a separate copy.",&mut self.encrypted);
+                        }
+                    });
                     match &self.disks {
                         Err(e) => ui.callout(&format!("Couldn't list disks: {e}"), t.danger),
                         Ok(d) if d.is_empty() => ui.callout(
@@ -397,6 +420,10 @@ impl ferrite_ui::App for Installer {
                         &self.confirm,
                         &self.hostname,
                     );
+                    let problem = problem.or_else(|| {
+                        (self.encrypted && !crate::encrypted::valid_key(&self.password))
+                            .then_some("Disk unlock needs at least 12 printable ASCII characters.")
+                    });
                     let typed = !self.full_name.is_empty() || !self.password.is_empty();
                     if let (Some(p), true) = (problem, typed) {
                         ui.callout(p, t.warning);
@@ -438,7 +465,9 @@ impl ferrite_ui::App for Installer {
                         ui.info_row("Computer name", &self.hostname);
                         ui.info_row("System", &format!("Ferrite {}", self.config.version));
                     });
-                    if let Some(d) = &disk {
+                    if self.blank {
+                        ui.callout(if self.encrypted {"Test only. The original password unlocks the disk even after a login password change. No recovery key. Only use a disposable blank disk."}else{"The selected disk must be blank. Ferrite will use the entire disk. Choose between systems using UEFI."},t.warning);
+                    } else if let Some(d) = &disk {
                         ui.callout(
                             &format!(
                                 "Everything on {} ({}) will be erased. This can't be undone.",
@@ -453,7 +482,11 @@ impl ferrite_ui::App for Installer {
                     ui,
                     nav,
                     Some(Page::Account),
-                    "Erase disk and install",
+                    if self.blank {
+                        "Install on blank disk"
+                    } else {
+                        "Erase disk and install"
+                    },
                     ButtonKind::Danger,
                     true,
                 ) {

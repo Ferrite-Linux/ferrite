@@ -1,0 +1,9 @@
+[Unit]
+Description=Save a version of the folder selected in Ferrite Settings
+ConditionPathExists=%h/.config/ferrite/backup.json
+
+[Service]
+Type=oneshot
+UMask=0077
+Nice=15
+ExecStart=/usr/bin/ferrite-settings --backup

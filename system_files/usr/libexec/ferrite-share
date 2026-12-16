@@ -1,0 +1,43 @@
+#!/usr/bin/python3
+"""Mount only guest SMB shares selected in Files. Never provide credentials."""
+from gi.repository import Gio, GLib
+import sys
+import os
+
+def guest(op, message, user, domain, flags):
+    if flags & Gio.AskPasswordFlags.ANONYMOUS_SUPPORTED:
+        op.set_anonymous(True)
+        op.reply(Gio.MountOperationResult.HANDLED)
+    else:
+        op.reply(Gio.MountOperationResult.ABORTED)
+
+def done(file, result):
+    global ok
+    try:
+        ok = file.mount_enclosing_volume_finish(result)
+    except GLib.Error as err:
+        ok = err.matches(Gio.io_error_quark(), Gio.IOErrorEnum.ALREADY_MOUNTED)
+    loop.quit()
+
+uri = sys.argv[1]
+if not uri.startswith('smb://') or '@' in uri:
+    sys.exit(1)
+ok = False
+loop = GLib.MainLoop()
+op = Gio.MountOperation()
+op.connect("ask-password", guest)
+target = Gio.File.new_for_uri(uri)
+target.mount_enclosing_volume(Gio.MountMountFlags.NONE,op,None,done)
+GLib.timeout_add_seconds(14,lambda: loop.quit())
+loop.run()
+if not ok:
+    sys.exit(1)
+if uri.rstrip('/').count('/') == 2:
+    children=target.enumerate_children("standard::name,standard::type",Gio.FileQueryInfoFlags.NONE,None)
+    for item in children:
+        print(target.get_child(item.get_name()).get_uri())
+else:
+    path=target.get_path()
+    if not path or not os.path.isdir(path):
+        sys.exit(1)
+    print(path)

@@ -373,6 +373,21 @@ impl Settings {
 
     pub fn sound(&mut self, ui: &mut Ui) {
         ui.page_header("Sound", "Speakers, headphones and microphones.");
+        ui.group("chimes", |ui| {
+            if ui.switch_row(
+                "System sounds",
+                "Play a chime for new notifications and connected drives",
+                &mut self.cfg.notifications.sounds,
+            ) {
+                self.save();
+                if self.cfg.notifications.sounds && !self.cfg.notifications.do_not_disturb {
+                    let _ = ferrite_desktop::apps::spawn_detached(
+                        "pw-play",
+                        &["/usr/share/sounds/ferrite/note.wav".into()],
+                    );
+                }
+            }
+        });
         let Some(a) = self.x.audio.clone() else {
             ui.group("sound-loading", |ui| {
                 if self.x.busy > 0 {

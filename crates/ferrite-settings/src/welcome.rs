@@ -17,6 +17,9 @@ pub(super) struct Setup {
     source: Option<PathBuf>,
     destination: Option<PathBuf>,
     busy: bool,
+    importing: bool,
+    scheduled: bool,
+    daily_status: String,
     status: String,
     apps: Vec<Choice>,
 }
@@ -43,6 +46,8 @@ const TYPES: &[(&str, &str)] = &[
 
 impl Settings {
     pub(super) fn load_choices(&mut self) {
+        self.setup.scheduled = crate::backup::enabled();
+        self.setup.daily_status = crate::backup::status();
         self.bg(
             || {
                 TYPES
@@ -130,6 +135,60 @@ impl Settings {
         if !self.setup.status.is_empty() {
             ui.hint(&self.setup.status);
         }
+        ui.section("Daily backups");
+        ui.hint("Each day saves a separate full copy while signed in. Choose the folders above and keep enough free space. Old versions stay until you remove them. Restore by copying a saved version to a new folder.");
+        let setup = &mut self.setup;
+        if !setup.daily_status.is_empty() {
+            ui.hint(&setup.daily_status);
+        }
+        if ui.button(
+            if setup.scheduled {
+                "Stop daily backups"
+            } else {
+                "Back up daily"
+            },
+            ButtonKind::Secondary,
+            !setup.busy
+                && (setup.scheduled || (setup.source.is_some() && setup.destination.is_some())),
+        ) {
+            let stop = setup.scheduled;
+            let paths = setup.source.clone().zip(setup.destination.clone());
+            setup.busy = true;
+            self.bg(
+                move || {
+                    if stop {
+                        crate::backup::disable()
+                    } else if let Some((src, dst)) = paths {
+                        crate::backup::enable(&src, &dst)
+                    } else {
+                        Err(io::Error::other("Choose two folders."))
+                    }
+                },
+                move |s, result| {
+                    s.setup.busy = false;
+                    s.setup.scheduled = crate::backup::enabled();
+                    s.setup.daily_status = match result {
+                        Ok(()) if stop => "Daily backups stopped.".into(),
+                        Ok(()) => "Scheduled for midnight or the next sign-in.".into(),
+                        Err(e) => e.to_string(),
+                    };
+                },
+            );
+        }
+        ui.section("Browser bookmarks");
+        ui.hint("Choose the HTML export from your old browser. Ferrite saves web links as a new collection. Open it here or import it into your browser.");
+        if ui.button("Import bookmarks…", ButtonKind::Secondary, !self.setup.busy) {
+            self.setup.importing = true;
+            self.setup.picker = Some(FilePicker::open(
+                "Import bookmarks",
+                &["html", "htm"],
+                Some(home()),
+            ));
+        }
+        let folder = home().join(".local/share/ferrite/bookmarks");
+        if folder.is_dir() && ui.button("Show collections", ButtonKind::Secondary, true) {
+            let _ = apps::spawn_detached("ferrite-files", &[folder.to_string_lossy().into_owned()]);
+        }
         ui.section("Default applications");
         if self.setup.apps.is_empty() {
             ui.loading("Checking installed apps…");
@@ -180,6 +239,31 @@ impl Settings {
             match ui.file_picker(p) {
                 Picked::Nothing => return,
                 Picked::Cancel => {}
+                Picked::Path(path) if self.setup.importing => {
+                    self.setup.busy = true;
+                    self.bg(
+                        move || {
+                            std::process::Command::new("/usr/libexec/ferrite-bookmarks")
+                                .arg(path)
+                                .output()
+                        },
+                        |s, res| {
+                            s.setup.busy = false;
+                            match res {
+                                Ok(o) if o.status.success() => {
+                                    let path = String::from_utf8_lossy(&o.stdout).trim().to_owned();
+                                    let _ = apps::spawn_detached("firefox", &[path]);
+                                    s.say("Bookmarks saved", true);
+                                }
+                                Ok(o) => s.say(
+                                    String::from_utf8_lossy(&o.stderr).trim().to_owned(),
+                                    false,
+                                ),
+                                Err(e) => s.say(e.to_string(), false),
+                            }
+                        },
+                    );
+                }
                 Picked::Path(path) => {
                     if self.picking_source {
                         self.setup.source = Some(path)
@@ -190,11 +274,12 @@ impl Settings {
                 }
             }
             self.setup.picker = None;
+            self.setup.importing = false;
         }
     }
 }
 
-fn copy_tree(source: &Path, destination: &Path) -> io::Result<(PathBuf, usize, usize)> {
+pub(super) fn copy_tree(source: &Path, destination: &Path) -> io::Result<(PathBuf, usize, usize)> {
     let source = source.canonicalize()?;
     let destination = destination.canonicalize()?;
     if !source.is_dir() || !destination.is_dir() || destination.starts_with(&source) {

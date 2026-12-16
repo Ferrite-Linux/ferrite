@@ -10,6 +10,7 @@
 //!                                      accessibility, users, time, about
 //!   ferrite-settings --screenshot DIR  render every page to DIR/*.png
 
+mod backup;
 mod pages;
 mod system;
 mod welcome;
@@ -1476,6 +1477,13 @@ fn main() {
     let mut screenshot = None;
     while let Some(a) = args.next() {
         match a.as_str() {
+            "--backup" => {
+                if let Err(e) = backup::run() {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+                return;
+            }
             "--focus" => highlight = args.next(),
             "--screenshot" => screenshot = args.next(),
             "-h" | "--help" => {

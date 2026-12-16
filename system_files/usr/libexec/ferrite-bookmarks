@@ -1,0 +1,51 @@
+#!/usr/bin/python3
+"""Import Netscape HTML exports without running scripts or copying active markup."""
+import html
+from html.parser import HTMLParser
+from pathlib import Path
+import sys
+from urllib.parse import urlsplit
+
+class Links(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.entries = {}
+        self.url = None
+    def handle_starttag(self, tag, attrs):
+        if tag != 'a':
+            return
+        self.url = None
+        link = (dict(attrs).get('href') or '').strip()
+        try:
+            u = urlsplit(link)
+            if u.scheme in ('http','https') and u.hostname and not u.username and not u.password:
+                self.url = link
+                self.title = ''
+        except ValueError:
+            pass
+    def handle_data(self, data):
+        if self.url:
+            self.title += data
+    def handle_endtag(self, tag):
+        if tag == 'a' and self.url:
+            self.entries.setdefault(self.url, self.title.strip() or self.url)
+            self.url = None
+
+def main(source):
+    if not source.is_file() or source.stat().st_size > 32*1024*1024:
+        sys.exit("Choose an HTML bookmark export under 32 MB.")
+    links = Links()
+    links.feed(source.read_text(encoding="utf-8-sig",errors="replace"))
+    if not links.entries:
+        sys.exit("No web bookmarks found.")
+    folder = Path.home()/'.local/share/ferrite/bookmarks'
+    folder.mkdir(mode=0o700,parents=True,exist_ok=True)
+    import tempfile
+    with tempfile.NamedTemporaryFile(mode="w",dir=folder,prefix='import-',suffix='.html',delete=False,encoding='utf-8') as out:
+        print('<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<meta charset="utf-8"><title>Ferrite bookmarks</title><h1>Imported bookmarks</h1><DL><p>',file=out)
+        for link,title in links.entries.items():
+            print(f'<DT><A HREF="{html.escape(link)}">{html.escape(title)}</A>',file=out)
+        print('</DL><p>',file=out)
+    print(out.name)
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

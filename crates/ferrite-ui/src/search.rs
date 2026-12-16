@@ -74,7 +74,7 @@ pub static INDEX: &[Destination] = &[
     setting(
         "Welcome",
         "welcome",
-        "migration|move my files|transfer|copy files|backup|back up|restore|default applications|default browser",
+        "import bookmarks|transfer bookmarks|daily backups|automatic backups|migration|move my files|transfer|copy files|backup|back up|restore|default applications|default browser",
     ),
     setting("Suspend", "power", "sleep laptop|close lid"),
     setting(
@@ -90,7 +90,7 @@ pub static INDEX: &[Destination] = &[
     setting(
         "Sound",
         "sound",
-        "volume|speakers|microphone|mute|audio output|headphones",
+        "system sounds|notification sounds|volume|speakers|microphone|mute|audio output|headphones",
     ),
     setting(
         "Network",

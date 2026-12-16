@@ -11,6 +11,7 @@
 
 mod app;
 mod disks;
+mod encrypted;
 mod install;
 
 use std::path::PathBuf;
@@ -156,6 +157,9 @@ fn screenshots(config: Config, dir: &std::path::Path) {
 
 fn headless_install(config: Config, disk: String) {
     let plan = install::Plan {
+        sequence: disks::sequence(&disk),
+        blank: false,
+        encrypted: false,
         disk,
         source_image: config.source_image,
         target_image: config.target_image,

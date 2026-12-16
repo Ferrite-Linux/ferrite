@@ -136,3 +136,70 @@ fn busy_disks() -> HashSet<String> {
     }
     busy
 }
+
+pub fn sequence(disk: &str) -> Option<u64> {
+    let name = std::path::Path::new(disk).file_name()?.to_str()?;
+    std::fs::read_to_string(format!("/sys/class/block/{name}/diskseq"))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+fn blank_layout(s: &str) -> bool {
+    let Ok(data) = serde_json::from_str::<serde_json::Value>(s) else {
+        return false;
+    };
+    let Some(devs) = data["blockdevices"].as_array() else {
+        return false;
+    };
+    devs.len() == 1
+        && devs[0]["type"] == "disk"
+        && devs[0]["children"].is_null()
+        && devs[0]["mountpoint"].is_null()
+        && devs[0]["fstype"].is_null()
+        && devs[0]["pttype"].is_null()
+}
+pub fn check_blank(disk: &str, expected: Option<u64>) -> Result<(), String> {
+    let probe = |prog: &str, args: &[&str]| -> Result<String, String> {
+        let o = Command::new(prog)
+            .args(args)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !o.status.success() {
+            return Err(format!("Could not verify the disk with {prog}."));
+        }
+        Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    if expected.is_none()
+        || sequence(disk) != expected
+        || !blank_layout(&probe(
+            "lsblk",
+            &["--json", "-o", "TYPE,FSTYPE,PTTYPE,MOUNTPOINT,NAME", disk],
+        )?)
+        || !probe(
+            "wipefs",
+            &["--no-act", "--noheadings", "--output", "TYPE", disk],
+        )?
+        .trim()
+        .is_empty()
+    {
+        return Err(
+            "Choose a separate blank disk with no partition table, filesystems or mounts.".into(),
+        );
+    }
+    Ok(())
+}
+#[test]
+fn refuses_existing_systems() {
+    for disk in [
+        r#"{"type":"disk","pttype":"gpt"}"#,
+        r#"{"type":"disk","fstype":"ext4"}"#,
+        r#"{"type":"disk","children":[{"type":"part"}]}"#,
+        r#"{"type":"disk","mountpoint":"/"}"#,
+    ] {
+        assert!(!blank_layout(&format!(r#"{{"blockdevices":[{disk}]}}"#)));
+    }
+    assert!(blank_layout(
+        r#"{"blockdevices":[{"type":"disk","fstype":null,"mountpoint":null,"pttype":null}]}"#
+    ))
+}

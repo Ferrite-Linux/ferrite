@@ -117,6 +117,7 @@ impl Default for Lock {
 pub struct Notifications {
     /// Keep notifications out of sight (they are still received).
     pub do_not_disturb: bool,
+    pub sounds: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
