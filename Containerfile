@@ -65,7 +65,7 @@ RUN dnf -y install --setopt=install_weak_deps=False \
         cups cups-filters sane-backends sane-airscan \
         upower power-profiles-daemon \
         udisks2 accountsservice xdg-user-dirs \
-        NetworkManager-wifi NetworkManager-openvpn NetworkManager-config-connectivity-fedora \
+        NetworkManager-wifi dnsmasq NetworkManager-openvpn NetworkManager-config-connectivity-fedora \
         speech-dispatcher speech-dispatcher-espeak-ng espeak-ng \
         flatpak appstream-data mpv-libs firefox ffmpeg-free \
         plymouth plymouth-theme-spinner \

@@ -116,7 +116,13 @@ elif [ "\$layout" = gpt ]; then
     dd if=/dev/urandom of=/run/t/big bs=1M count=300 status=none
     (cd /run/t; sha256sum big > sum); umount /run/t
 fi
-ferrite-installer --headless-install \$D $options
+ferrite-installer --headless-install \$D $options > /run/install.log 2>&1 || { cat /run/install.log; exit 1; }
+cat /run/install.log
+key=\$(sed -n "s/^recovery key: //p" /run/install.log)
+if [ -n "\$key" ]; then
+    luks=\$(lsblk -nrpo NAME,FSTYPE \$D | sed -n "s/ crypto_LUKS//p")
+    printf %s "\$key" | cryptsetup open --test-passphrase --key-file - \$luks && echo "recovery key opens \$luks"
+fi
 sfdisk -l \$D
 if [ "\$layout" = gpt ]; then mount -t ntfs3 -o ro \${D}2 /run/t; (cd /run/t; sha256sum -c sum); umount /run/t; fi
 if [ "\$layout" = dos ]; then mount -o ro \${D}1 /run/t; (cd /run/t; sha256sum -c sum); umount /run/t; fi

@@ -7,6 +7,7 @@ Already on Ferrite? Open **Osmium → Updates**, check for updates, download and
 - An on-screen keyboard for touchscreens. It comes up when you tap into a text field, also on the login and lock screens, in the launcher and in apps such as Firefox. There's a button for it in the panel, and you can turn it off in Settings → Keyboard & mouse.
 - Things move: windows open, close, minimize, snap and maximize smoothly, and so do workspaces, the launcher, menus, switches, pages and scrolling. Reduced motion in Settings → Accessibility turns that off.
 - Osmium sets up Flathub by itself, and installing Flatpak apps no longer asks for a password.
+- The Wi-Fi hotspot in Settings → Network works; a program it needs was missing.
 - The login screen has the accent colour and wallpaper of the account, from the start and not only after signing out. Whoever signed in last is already selected.
 
 ### The installer

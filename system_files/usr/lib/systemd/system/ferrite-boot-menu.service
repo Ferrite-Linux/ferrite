@@ -6,9 +6,10 @@ After=local-fs.target boot-complete.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/ferrite boot-menu
-# /boot is read-only for services by default on some setups
-ReadWritePaths=-/boot
+# /boot is mounted read-only; only this service gets to write to it.
+PrivateMounts=yes
+# (One command: each gets its own view of the mounts.)
+ExecStart=/usr/bin/sh -c 'mount -o remount,rw /boot && exec ferrite boot-menu'
 
 [Install]
 WantedBy=multi-user.target

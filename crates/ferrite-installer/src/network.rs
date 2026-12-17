@@ -116,11 +116,15 @@ impl Network {
             match r {
                 Ok(_) => self.picked = None,
                 Err(e) => {
-                    self.error = Some(if e.contains("Secrets were required") {
-                        "That password doesn't work.".into()
-                    } else {
-                        e
-                    });
+                    // A wrong password often shows up as a network that
+                    // "could not be found".
+                    self.error = Some(
+                        if e.contains("Secrets") || e.contains("activation failed") {
+                            "Couldn't connect. Check the password and try again.".into()
+                        } else {
+                            e
+                        },
+                    );
                 }
             }
             self.last_scan = None;
