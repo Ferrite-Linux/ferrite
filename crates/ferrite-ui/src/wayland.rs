@@ -25,7 +25,7 @@ use smithay_client_toolkit::{
             protocol::{
                 wl_data_device::WlDataDevice, wl_data_device_manager::DndAction,
                 wl_data_source::WlDataSource, wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm,
-                wl_surface,
+                wl_surface, wl_touch,
             },
         },
         protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{
@@ -40,6 +40,7 @@ use smithay_client_toolkit::{
         pointer::{
             PointerEvent, PointerEventKind, PointerHandler, cursor_shape::CursorShapeManager,
         },
+        touch::TouchHandler,
     },
     shell::{
         WaylandSurface,
@@ -55,7 +56,9 @@ use smithay_client_toolkit::{
 };
 
 use crate::ui::{Clip, Mods, Pasted};
-use crate::{App, CursorIcon, Input, Key, TextEngine, Theme, UiMemory, WindowOptions, draw_frame};
+use crate::{
+    App, CursorIcon, Input, Key, TextEngine, Theme, Touch, UiMemory, WindowOptions, draw_frame,
+};
 
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
@@ -93,6 +96,8 @@ struct State {
     frame_pending: bool,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
+    touchscreen: Option<wl_touch::WlTouch>,
+    touch: Touch,
     /// Names the pointer we want to the compositor, which draws it.
     cursor_shapes: Option<CursorShapeManager>,
     cursor_device: Option<WpCursorShapeDeviceV1>,
@@ -224,6 +229,8 @@ pub fn run(app: Box<dyn App>, options: WindowOptions) -> Result<(), Box<dyn std:
         frame_pending: false,
         keyboard: None,
         pointer: None,
+        touchscreen: None,
+        touch: Touch::default(),
         cursor_shapes: CursorShapeManager::bind(&globals, &qh).ok(),
         cursor_device: None,
         entered: None,
@@ -267,6 +274,9 @@ pub fn run(app: Box<dyn App>, options: WindowOptions) -> Result<(), Box<dyn std:
                 state.desktop = ferrite_config::Config::load();
                 state.dirty = true;
             }
+        }
+        if state.touch.tick(&mut state.input, Instant::now()) {
+            state.dirty = true;
         }
         if state.configured && state.dirty && !state.frame_pending {
             state.draw(&qh);
@@ -357,7 +367,7 @@ impl State {
                 &self.theme,
             );
         }
-        self.dirty = false;
+        self.dirty = self.touch.frame_done(&mut self.input);
         self.show_cursor();
         if self.desktop.accessibility.screen_reader && self.mem.focus != self.spoken {
             self.spoken = self.mem.focus;
@@ -556,6 +566,9 @@ impl SeatHandler for State {
                 .zip(self.pointer.as_ref())
                 .map(|(m, p)| m.get_shape_device(p, qh));
         }
+        if capability == Capability::Touch && self.touchscreen.is_none() {
+            self.touchscreen = self.seat_state.get_touch(qh, &seat).ok();
+        }
     }
     fn remove_capability(
         &mut self,
@@ -577,6 +590,13 @@ impl SeatHandler for State {
             }
             self.entered = None;
             p.release();
+        }
+        if capability == Capability::Touch
+            && let Some(t) = self.touchscreen.take()
+        {
+            self.touch.cancel(&mut self.input);
+            self.dirty = true;
+            t.release();
         }
     }
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
@@ -997,6 +1017,77 @@ impl PointerHandler for State {
             }
             self.dirty = true;
         }
+    }
+}
+
+impl TouchHandler for State {
+    fn down(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_touch::WlTouch,
+        serial: u32,
+        _: u32,
+        surface: wl_surface::WlSurface,
+        id: i32,
+        position: (f64, f64),
+    ) {
+        if &surface != self.window.wl_surface() {
+            return;
+        }
+        self.serial = serial;
+        let p = (position.0 as f32, position.1 as f32);
+        self.touch.down(id, p, &mut self.input, Instant::now());
+        self.dirty = true;
+    }
+    fn up(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_touch::WlTouch,
+        _: u32,
+        _: u32,
+        id: i32,
+    ) {
+        self.touch.up(id, &mut self.input, Instant::now());
+        self.dirty = true;
+    }
+    fn motion(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_touch::WlTouch,
+        _: u32,
+        id: i32,
+        position: (f64, f64),
+    ) {
+        let p = (position.0 as f32, position.1 as f32);
+        self.touch
+            .motion(id, p, &mut self.input, &self.mem, Instant::now());
+        self.dirty = true;
+    }
+    fn shape(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_touch::WlTouch,
+        _: i32,
+        _: f64,
+        _: f64,
+    ) {
+    }
+    fn orientation(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_touch::WlTouch,
+        _: i32,
+        _: f64,
+    ) {
+    }
+    fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch) {
+        self.touch.cancel(&mut self.input);
+        self.dirty = true;
     }
 }
 

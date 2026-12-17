@@ -14,6 +14,7 @@ pub mod icons;
 pub mod picker;
 pub mod search;
 pub mod theme;
+pub mod touch;
 pub mod ui;
 pub mod wallpaper;
 #[cfg(feature = "wayland")]
@@ -25,6 +26,7 @@ pub use cursor::CursorIcon;
 pub use glyphs::Glyph;
 pub use icons::Image;
 pub use theme::{Color, Hue, Shadow, Theme, elevation, radius, size, space};
+pub use touch::{Drag, Touch};
 pub use ui::{
     ButtonKind, Clip, Input, Key, Mods, Pasted, Row, StepState, Ui, UiMemory, check_mark,
 };

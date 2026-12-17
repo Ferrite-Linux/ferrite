@@ -402,6 +402,8 @@ impl App for Viewer {
         }
 
         // ---- pointer ----
+        // One finger moves the picture; the wheel's zoom is for two.
+        ui.touch_drag(area, ferrite_ui::Drag::Any);
         if !modal && let Some(p) = ui.input.pointer {
             let inside = area.contains(p);
             if inside && ui.input.scroll != 0.0 && self.img.is_some() {
@@ -411,6 +413,12 @@ impl App for Viewer {
                     1.15
                 };
                 // Plain wheel zooms; with nothing to zoom it changes picture.
+                self.zoom_at(area, f, p);
+            }
+            if let Some(f) = ui.input.pinch
+                && inside
+                && self.img.is_some()
+            {
                 self.zoom_at(area, f, p);
             }
             if inside && ui.input.pressed {

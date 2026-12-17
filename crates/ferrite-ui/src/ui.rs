@@ -89,6 +89,9 @@ pub struct Input {
     pub scroll: f32,
     /// Horizontal scroll in pixels (positive = right).
     pub scroll_x: f32,
+    /// Two fingers moved apart (more than 1) or together around `pointer`:
+    /// zoom by this much.
+    pub pinch: Option<f32>,
     pub mods: Mods,
     /// Secondary (right) button went down this frame.
     pub secondary: bool,
@@ -109,6 +112,7 @@ impl Input {
             || !self.keys.is_empty()
             || self.scroll != 0.0
             || self.scroll_x != 0.0
+            || self.pinch.is_some()
             || self.secondary
             || self.middle
             || self.paste.is_some()
@@ -135,6 +139,7 @@ impl Input {
         self.keys.clear();
         self.scroll = 0.0;
         self.scroll_x = 0.0;
+        self.pinch = None;
         self.secondary = false;
         self.middle = false;
         self.paste = None;
@@ -163,6 +168,8 @@ pub struct UiMemory {
     pub(crate) group_heights: std::collections::HashMap<Id, f32>,
     /// The pointer to show: what it does where it is, as this frame drew it.
     pub cursor: crate::CursorIcon,
+    /// Where a finger drags instead of scrolling (see touch.rs).
+    pub(crate) touch_drags: Vec<(Rect, crate::Drag)>,
     /// Set by the app: put this on the clipboard (the backend takes it).
     pub clipboard_out: Option<Clip>,
     /// Set by the app: fetch the clipboard (arrives as `Input::paste`).
@@ -248,6 +255,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         mem.prev_focus_order = std::mem::take(&mut mem.focus_order);
         mem.animating = false;
         mem.cursor = Default::default();
+        mem.touch_drags.clear();
         mem.overlay_prev = std::mem::take(&mut mem.overlay_now);
         // Tab / Shift-Tab move focus using last frame's order.
         let mut ui = Self {
@@ -792,6 +800,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     pub fn slider(&mut self, key: &str, track: Rect, value: &mut f32, min: f32, max: f32) -> bool {
         let t = self.theme;
         let hit = Rect::new(track.x - 10.0, track.y - 14.0, track.w + 20.0, 32.0);
+        self.touch_drag(hit, crate::Drag::Sideways);
         let wid = self.wid(key);
         let hovered = self.hovered(hit);
         if self.input.pressed && hovered {

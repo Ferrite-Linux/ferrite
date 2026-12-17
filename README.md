@@ -8,7 +8,7 @@ compositor and shell, login screen, installer, Settings, software centre and
 everyday apps, with a dark and a light style, colourful wallpapers and icons,
 and the Fe hexagon from the boot splash to the desktop.
 
-## Updating to 0.5.3
+## Updating to 0.5.4
 
 Open **Osmium → Updates**, check for updates, download the changed layers and restart. Existing installations on the stable channel keep their current desktop layout. See the [Home guide](docs/home.md) for new shortcuts, settings and limitations.
 
@@ -233,7 +233,7 @@ being the only one. GNOME (GTK4/libadwaita) and Flatpak apps follow the style an
 accent too, and switch live when you change it: `ferrite-portal` answers their
 `org.freedesktop.appearance` settings through xdg-desktop-portal.
 
-Not there yet: touchscreen and tablet gestures. The screen reader is a
+Not there yet: an on-screen keyboard, and turning the screen by itself on tablets. The screen reader is a
 simple one built into the desktop (speech-dispatcher): it reads notifications and the
 focused field in Ferrite's own apps, not other apps (Orca can be installed for that).
 Parental controls are a soft limit: they stop the launcher from starting other apps
@@ -336,6 +336,8 @@ and other tools rely on it). Ferrite's own version is `FERRITE_VERSION` and `PRE
 - [x] 0.4.1: compact portrait music player with the album art on top
 - [x] 0.4.2: Files opens smaller and empty folders safely, windows have a clean
   top edge, and Media reads embedded MP3 artwork directly with FFmpeg
+- [x] 0.5.4: touchscreens (tap, drag, flick, hold, pinch) and pens with pressure;
+  windows fit again when a screen is turned
 - [ ] GRUB theme
 
 ## Repositories

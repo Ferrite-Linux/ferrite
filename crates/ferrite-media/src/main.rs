@@ -495,6 +495,10 @@ impl App for Media {
                     Color::hex(0xffffff),
                 );
             }
+            ui.touch_drag(
+                Rect::new(track.x, track.y - 12.0, track.w, 28.0),
+                ferrite_ui::Drag::Sideways,
+            );
             if hov && ui.input.pressed {
                 self.seeking = true;
             }
@@ -640,6 +644,7 @@ impl App for Media {
             };
             ui.fill(Rect::new(vt.x, vt.y, vt.w * vf, vt.h), 2.0, fg);
             let vhit = Rect::new(vt.x - 4.0, vt.y - 10.0, vt.w + 8.0, 24.0);
+            ui.touch_drag(vhit, ferrite_ui::Drag::Sideways);
             let (vh, _) = ui.interact_at("volume", vhit);
             if vh
                 && ui.input.down

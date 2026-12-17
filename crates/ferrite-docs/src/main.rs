@@ -463,6 +463,9 @@ impl App for Docs {
                         .and_then(|d| d.path.parent().map(Path::to_path_buf)),
                 ));
             }
+            if let Some(f) = ui.input.pinch {
+                self.set_zoom(Zoom::Scale((scale * f).clamp(0.1, 8.0)), ui, view);
+            }
             // Ctrl+wheel zooms.
             if ui.input.mods.ctrl && ui.input.scroll != 0.0 {
                 let f = if ui.input.scroll > 0.0 {

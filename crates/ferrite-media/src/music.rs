@@ -316,6 +316,7 @@ impl Media {
 /// A thin bar filled up to `frac`; returns whether the pointer is on it.
 fn slider(ui: &mut Ui, id: &str, track: Rect, frac: f32, color: Color, held: bool) -> bool {
     let hit = Rect::new(track.x - 6.0, track.y - 9.0, track.w + 12.0, track.h + 18.0);
+    ui.touch_drag(hit, ferrite_ui::Drag::Sideways);
     let (hover, _) = ui.interact_at(id, hit);
     let rest = ui.theme.text.with_alpha(40);
     ui.fill(track, 2.0, rest);
