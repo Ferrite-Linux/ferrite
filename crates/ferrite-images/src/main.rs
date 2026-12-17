@@ -407,11 +407,8 @@ impl App for Viewer {
         if !modal && let Some(p) = ui.input.pointer {
             let inside = area.contains(p);
             if inside && ui.input.scroll != 0.0 && self.img.is_some() {
-                let f = if ui.input.scroll > 0.0 {
-                    1.0 / 1.15
-                } else {
-                    1.15
-                };
+                // One step of the wheel (15) is 15 %, however it arrives.
+                let f = 1.15f32.powf(-ui.input.scroll / 15.0);
                 // Plain wheel zooms; with nothing to zoom it changes picture.
                 self.zoom_at(area, f, p);
             }

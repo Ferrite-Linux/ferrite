@@ -81,6 +81,11 @@ struct Osmium {
     groups: Vec<std::sync::Arc<[usize]>>,
     picks: Vec<usize>,
     catalog_rx: Option<Receiver<Vec<Entry>>>,
+    /// Flathub being added, or its list of apps brought up to date, in the
+    /// background: did it work?
+    flathub_rx: Option<Receiver<bool>>,
+    /// That didn't work (no network, most likely).
+    flathub_failed: bool,
     state: State,
     state_rx: Option<Receiver<State>>,
     page: Page,
@@ -118,6 +123,8 @@ impl Osmium {
             groups: vec![],
             picks: vec![],
             catalog_rx: Some(rx),
+            flathub_rx: None,
+            flathub_failed: false,
             state: State::default(),
             state_rx: None,
             page: Page::Explore,
@@ -138,6 +145,9 @@ impl Osmium {
             restarting: false,
         };
         o.refresh_state();
+        if backend::has_flatpak() && catalog::flathub_is_old() {
+            o.set_up_flathub();
+        }
         o
     }
 
@@ -184,6 +194,33 @@ impl Osmium {
     fn active(&self) -> impl Iterator<Item = &Running> {
         self.running.iter().chain(self.parallel.iter())
     }
+
+    /// Flathub is simply there: nobody is asked whether to add it.
+    fn set_up_flathub(&mut self) {
+        if self.flathub_rx.is_some() {
+            return;
+        }
+        let (done, rx) = channel();
+        std::thread::spawn(move || {
+            let (tx, events) = channel();
+            backend::perform(Job::SetUpFlathub, tx);
+            let ok = events.iter().any(|e| matches!(e, Progress::Done(Ok(_))));
+            let _ = done.send(ok);
+        });
+        self.flathub_rx = Some(rx);
+        self.flathub_failed = false;
+    }
+
+    fn load_catalog(&mut self) {
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let mut apps = catalog::load();
+            apps.sort_by_key(|a| a.name.to_lowercase());
+            let _ = tx.send(apps);
+        });
+        self.catalog_rx = Some(rx);
+    }
+
     fn enqueue(&mut self, job: Job) {
         if self.queue.contains(&job) || self.active().any(|r| r.job == job) {
             return;
@@ -357,6 +394,16 @@ impl App for Osmium {
             self.catalog_rx = None;
             redraw = true;
         }
+        if let Some(rx) = &self.flathub_rx
+            && let Ok(ok) = rx.try_recv()
+        {
+            self.flathub_rx = None;
+            self.flathub_failed = !ok;
+            if ok {
+                self.load_catalog();
+            }
+            redraw = true;
+        }
         if let Some(rx) = &self.state_rx
             && let Ok(s) = rx.try_recv()
         {
@@ -429,13 +476,7 @@ impl App for Osmium {
                 (Job::CheckUpdates, Err(e)) => self.updates = Some(Err(e)),
                 (Job::SetUpFlathub, Ok((m, _))) => {
                     self.say(m, false);
-                    let (tx, rx) = channel();
-                    std::thread::spawn(move || {
-                        let mut apps = catalog::load();
-                        apps.sort_by_key(|a| a.name.to_lowercase());
-                        let _ = tx.send(apps);
-                    });
-                    self.catalog_rx = Some(rx);
+                    self.load_catalog();
                 }
                 (Job::Update, Ok((m, _))) => {
                     self.updates = Some(Ok(m.clone()));
@@ -499,6 +540,17 @@ impl App for Osmium {
             }
         }
 
+        let shows = match &self.page {
+            Page::Explore => "explore".to_string(),
+            Page::Category(i) => format!("category {i}"),
+            Page::Installed => "installed".into(),
+            Page::Updates => "updates".into(),
+            Page::Drivers => "drivers".into(),
+            Page::Details(i) => format!("details {i}"),
+        };
+        let rise = ui.page_rise("page", &shows);
+        let window = content;
+        let content = Rect::new(content.x, content.y + rise, content.w, content.h);
         match self.page.clone() {
             Page::Explore => self.explore(ui, content),
             Page::Category(i) => {
@@ -511,6 +563,7 @@ impl App for Osmium {
             Page::Drivers => self.drivers_page(ui, content),
             Page::Details(i) => self.details(ui, content, i),
         }
+        ui.page_fade("page", window);
 
         // ---- toolbar ----
         let tb = Rect::new(SIDEBAR, 0.0, w - SIDEBAR, TOOLBAR);
@@ -883,7 +936,7 @@ impl Osmium {
         );
         y += banner.h + space::XL;
 
-        // Flathub offer.
+        // Flathub is on its way, or couldn't be reached.
         if backend::has_flatpak() && !self.apps.iter().any(|a| a.source == Source::Flathub) {
             let card = Rect::new(x, y, iw, 64.0);
             ui.fill(card, radius::L, t.surface);
@@ -893,7 +946,11 @@ impl Osmium {
                 t.accent,
             );
             ui.draw_text(
-                "Get apps from Flathub too",
+                if self.flathub_failed {
+                    "Flathub can't be reached"
+                } else {
+                    "Getting the apps from Flathub…"
+                },
                 card.x + 60.0,
                 card.y + 12.0,
                 text::BODY,
@@ -901,30 +958,32 @@ impl Osmium {
                 t.text,
             );
             ui.draw_text(
-                "Thousands more apps, each running in its own sandbox.",
+                if self.flathub_failed {
+                    "Thousands more apps come from there. Check your internet connection."
+                } else {
+                    "Thousands more, each running in its own sandbox. They appear here in a moment."
+                },
                 card.x + 60.0,
                 card.y + 34.0,
                 text::SMALL,
                 FontWeight::Regular,
                 t.text_dim,
             );
-            let busy = self
-                .running
-                .as_ref()
-                .is_some_and(|r| r.job == Job::SetUpFlathub);
-            let bw = ui.button_width("Add Flathub");
-            if ui.button_at(
-                if busy { "Adding…" } else { "Add Flathub" },
-                Rect::new(
-                    card.right() - space::L - bw,
-                    card.y + (card.h - size::CONTROL_S) / 2.0,
-                    bw,
-                    size::CONTROL_S,
-                ),
-                ButtonKind::Secondary,
-                !busy,
-            ) {
-                self.enqueue(Job::SetUpFlathub);
+            let bw = ui.button_width("Try again");
+            if self.flathub_failed
+                && ui.button_at(
+                    "Try again",
+                    Rect::new(
+                        card.right() - space::L - bw,
+                        card.y + (card.h - size::CONTROL_S) / 2.0,
+                        bw,
+                        size::CONTROL_S,
+                    ),
+                    ButtonKind::Secondary,
+                    true,
+                )
+            {
+                self.set_up_flathub();
             }
             y += card.h + space::XL;
         }

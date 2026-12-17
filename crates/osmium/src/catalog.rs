@@ -106,6 +106,19 @@ pub fn flathub_root() -> Option<PathBuf> {
     Some(arch.join("active"))
 }
 
+/// Is there no list of Flathub's apps yet, or one older than a day?
+pub fn flathub_is_old() -> bool {
+    let Some(list) = flathub_root() else {
+        return true;
+    };
+    // `active` is a link that's replaced with every new list.
+    std::fs::symlink_metadata(list)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age.as_secs() > 24 * 3600)
+}
+
 fn open_xml(path: &Path) -> Option<Box<dyn BufRead>> {
     let f = std::fs::File::open(path).ok()?;
     if path.extension().is_some_and(|e| e == "gz") {

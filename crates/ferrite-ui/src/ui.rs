@@ -181,6 +181,12 @@ pub struct UiMemory {
     /// An overlay (menu, dialog) was drawn last frame / is drawn this frame:
     /// the content under it ignores the pointer.
     pub(crate) overlay_prev: bool,
+    /// What is on its way somewhere (see motion.rs).
+    pub motion: crate::Motion,
+    /// The caret of the text field being typed in, as this frame drew it.
+    pub caret: Option<Rect>,
+    /// That field was just clicked or tapped.
+    pub caret_pressed: bool,
     pub(crate) overlay_now: bool,
 }
 
@@ -256,6 +262,8 @@ impl<'a, 'p> Ui<'a, 'p> {
         mem.animating = false;
         mem.cursor = Default::default();
         mem.touch_drags.clear();
+        mem.motion.new_frame();
+        mem.caret = None;
         mem.overlay_prev = std::mem::take(&mut mem.overlay_now);
         // Tab / Shift-Tab move focus using last frame's order.
         let mut ui = Self {
@@ -754,32 +762,35 @@ impl<'a, 'p> Ui<'a, 'p> {
         if row.clicked {
             *value = !*value;
         }
-        self.switch(row.trailing.center(40.0, 24.0), *value, row.hovered);
+        let p = self.glide(&format!("{label}#switch"), if *value { 1.0 } else { 0.0 });
+        self.switch_part(row.trailing.center(40.0, 24.0), p, row.hovered);
         row.clicked
     }
 
     /// Just the switch graphic.
     pub fn switch(&mut self, sw: Rect, on: bool, hovered: bool) {
+        self.switch_part(sw, if on { 1.0 } else { 0.0 }, hovered);
+    }
+
+    /// A switch `p` of the way from off to on.
+    fn switch_part(&mut self, sw: Rect, p: f32, hovered: bool) {
         let t = self.theme;
-        let track = if on {
-            if hovered { t.accent_hover } else { t.accent }
-        } else if hovered {
-            t.track_hover
-        } else {
-            t.track
-        };
-        if on {
+        let track = if hovered { t.track_hover } else { t.track };
+        if p < 1.0 {
+            self.fill(sw, sw.h / 2.0, track);
+        }
+        if p > 0.0 {
             let (a, b) = if hovered {
                 (t.accent_hover, t.accent_2.mix(Color::hex(0xffffff), 0.1))
             } else {
                 (t.accent, t.accent_2)
             };
+            let alpha = (p * 255.0) as u8;
+            let (a, b) = (a.with_alpha(alpha), b.with_alpha(alpha));
             canvas::fill_rect_gradient_h(self.pix, sw, sw.h / 2.0, a, b);
-        } else {
-            self.fill(sw, sw.h / 2.0, track);
         }
         let k = sw.h - 6.0;
-        let kx = if on { sw.right() - 3.0 - k } else { sw.x + 3.0 };
+        let kx = sw.x + 3.0 + p * (sw.w - 6.0 - k);
         let knob = Rect::new(kx, sw.y + 3.0, k, k);
         self.shadow(knob, k / 2.0, elevation::LOW);
         self.fill(knob, k / 2.0, Color::hex(0xffffff));
@@ -1196,8 +1207,9 @@ impl<'a, 'p> Ui<'a, 'p> {
         if focused {
             self.mem.animating = true;
             let blink = ((self.mem.seconds() * 1.8) as u32).is_multiple_of(2);
+            let cx = r.x + space::M + if value.is_empty() { 0.0 } else { tw } + 1.0;
+            self.put_caret(Rect::new(cx, r.y, 2.0, r.h), r);
             if blink && !all_shown {
-                let cx = r.x + space::M + if value.is_empty() { 0.0 } else { tw } + 1.0;
                 self.fill(Rect::new(cx, r.y + 10.0, 1.5, r.h - 20.0), 0.75, t.accent);
             }
         }
@@ -1227,6 +1239,13 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.fill(r, radius::M, t.field);
         self.stroke(r, radius::M, 1.0, t.border);
         let mut changed = false;
+        // The chosen one's plate slides from choice to choice.
+        let at = self.glide(&format!("{key}#plate"), *selected as f32);
+        let plate = Rect::new(inner.x + at * w, inner.y, w, inner.h);
+        if *selected < options.len() {
+            self.shadow(plate, radius::S, elevation::LOW);
+            self.fill(plate, radius::S, t.surface_active);
+        }
         for (i, opt) in options.iter().enumerate() {
             let cell = Rect::new(inner.x + i as f32 * w, inner.y, w, inner.h);
             let (hovered, clicked) = self.interact(self.wid(&format!("{key}/{opt}")), cell);
@@ -1235,11 +1254,8 @@ impl<'a, 'p> Ui<'a, 'p> {
                 changed = true;
             }
             let on = *selected == i;
-            if on {
-                self.shadow(cell, radius::S, elevation::LOW);
-                self.fill(cell, radius::S, t.surface_active);
-            } else if hovered {
-                self.fill(cell, radius::S, t.surface);
+            if hovered && !on {
+                self.fill(cell, radius::S, t.surface.with_alpha(150));
             }
             let fg = if on { t.text } else { t.text_dim };
             let ow = self
@@ -1265,7 +1281,8 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.fill(r, 3.0, t.surface_active);
         match fraction {
             Some(f) => {
-                let w = (r.w * f.clamp(0.0, 1.0)).max(6.0);
+                let f = self.glide(&format!("progress@{:.0}", r.y), f.clamp(0.0, 1.0));
+                let w = (r.w * f).max(6.0);
                 self.fill(Rect::new(r.x, r.y, w, r.h), 3.0, t.accent);
             }
             None => {

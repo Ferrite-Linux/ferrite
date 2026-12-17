@@ -840,6 +840,16 @@ impl Settings {
                 self.save();
             }
         });
+        ui.section("On-screen keyboard");
+        ui.group("osk", |ui| {
+            if ui.switch_row(
+                "Show it when you tap a text field",
+                "With a finger or a pen. The keyboard button on the panel always works",
+                &mut self.cfg.input.touch_keyboard,
+            ) {
+                self.save();
+            }
+        });
     }
 
     fn apply_layout(&mut self) {
@@ -1320,7 +1330,8 @@ impl App for Settings {
 
         let cw = (w - side - 2.0 * space::XXXL).min(size::CONTENT_MAX);
         let cx = side + ((w - side - cw) / 2.0).max(space::XXXL);
-        let top = space::XXL + 8.0 - self.scroll;
+        let rise = ui.page_rise("page", &format!("{:?}", self.page));
+        let top = space::XXL + 8.0 - self.scroll + rise;
         let content = Rect::new(cx, top, cw, 10_000.0);
         let end = ui.scope(content, |ui| {
             match self.page {
@@ -1357,6 +1368,7 @@ impl App for Settings {
             ui.mem.animating = true;
         }
         let t = ui.theme.clone();
+        ui.page_fade("page", Rect::new(side, 0.0, w - side, h));
         // Scroll indicator.
         if max_scroll > 0.0 {
             let track = h - 16.0;

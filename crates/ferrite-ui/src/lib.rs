@@ -11,6 +11,7 @@ pub mod cursor;
 pub mod editor;
 pub mod glyphs;
 pub mod icons;
+mod motion;
 pub mod picker;
 pub mod search;
 pub mod theme;
@@ -25,6 +26,7 @@ pub use canvas::{FontWeight, Rect, TextEngine};
 pub use cursor::CursorIcon;
 pub use glyphs::Glyph;
 pub use icons::Image;
+pub use motion::{Motion, Wheel};
 pub use theme::{Color, Hue, Shadow, Theme, elevation, radius, size, space};
 pub use touch::{Drag, Touch};
 pub use ui::{

@@ -85,6 +85,8 @@ pub struct InputConfig {
     pub pointer_speed: f64,
     pub natural_scrolling: bool,
     pub tap_to_click: bool,
+    /// The on-screen keyboard comes up when a text field is tapped.
+    pub touch_keyboard: bool,
 }
 
 impl Default for InputConfig {
@@ -95,6 +97,7 @@ impl Default for InputConfig {
             pointer_speed: 0.0,
             natural_scrolling: false,
             tap_to_click: true,
+            touch_keyboard: true,
         }
     }
 }

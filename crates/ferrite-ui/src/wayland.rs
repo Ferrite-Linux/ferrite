@@ -12,6 +12,7 @@ use smithay_client_toolkit::{
         data_source::{CopyPasteSource, DataSourceHandler},
     },
     delegate_registry,
+    dispatch2::Dispatch2,
     output::{OutputHandler, OutputState},
     reexports::{
         calloop::{
@@ -20,7 +21,7 @@ use smithay_client_toolkit::{
         },
         calloop_wayland_source::WaylandSource,
         client::{
-            Connection, QueueHandle,
+            Connection, Proxy, QueueHandle,
             globals::registry_queue_init,
             protocol::{
                 wl_data_device::WlDataDevice, wl_data_device_manager::DndAction,
@@ -28,8 +29,12 @@ use smithay_client_toolkit::{
                 wl_surface, wl_touch,
             },
         },
-        protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{
-            Shape, WpCursorShapeDeviceV1,
+        protocols::wp::{
+            cursor_shape::v1::client::wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1},
+            text_input::zv3::client::{
+                zwp_text_input_manager_v3::ZwpTextInputManagerV3,
+                zwp_text_input_v3::{self, ZwpTextInputV3},
+            },
         },
     },
     registry::{ProvidesRegistryState, RegistryState},
@@ -55,6 +60,8 @@ use smithay_client_toolkit::{
     },
 };
 
+use crate::canvas::Rect;
+use crate::motion::Wheel;
 use crate::ui::{Clip, Mods, Pasted};
 use crate::{
     App, CursorIcon, Input, Key, TextEngine, Theme, Touch, UiMemory, WindowOptions, draw_frame,
@@ -139,6 +146,15 @@ struct State {
     desktop_check: Instant,
     /// The focused widget last read out.
     spoken: Option<crate::ui::Id>,
+    wheel: Wheel,
+    /// Tells the compositor about focused text fields (for its on-screen
+    /// keyboard). Typing itself goes through the keyboard.
+    text_inputs: Option<ZwpTextInputManagerV3>,
+    text_input: Option<ZwpTextInputV3>,
+    /// The compositor listens: our window has the keyboard.
+    text_entered: bool,
+    /// The caret the compositor knows.
+    caret_told: Option<Rect>,
 }
 
 /// The theme the desktop settings ask for.
@@ -259,6 +275,11 @@ pub fn run(app: Box<dyn App>, options: WindowOptions) -> Result<(), Box<dyn std:
         desktop_stamp: ferrite_config::Config::stamp(),
         desktop_check: Instant::now(),
         spoken: None,
+        wheel: Wheel::default(),
+        text_inputs: globals.bind(&qh, 1..=1, TextInputData).ok(),
+        text_input: None,
+        text_entered: false,
+        caret_told: None,
     };
 
     while !state.exit {
@@ -307,7 +328,70 @@ fn shape(icon: CursorIcon) -> Shape {
     }
 }
 
+/// User data of the text input objects.
+struct TextInputData;
+
+impl Dispatch2<ZwpTextInputManagerV3, State> for TextInputData {
+    fn event(
+        &self,
+        _: &mut State,
+        _: &ZwpTextInputManagerV3,
+        _: <ZwpTextInputManagerV3 as Proxy>::Event,
+        _: &Connection,
+        _: &QueueHandle<State>,
+    ) {
+    }
+}
+
+impl Dispatch2<ZwpTextInputV3, State> for TextInputData {
+    fn event(
+        &self,
+        state: &mut State,
+        _: &ZwpTextInputV3,
+        event: zwp_text_input_v3::Event,
+        _: &Connection,
+        _: &QueueHandle<State>,
+    ) {
+        match event {
+            zwp_text_input_v3::Event::Enter { .. } => {
+                state.text_entered = true;
+                state.tell_caret();
+            }
+            zwp_text_input_v3::Event::Leave { .. } => {
+                state.text_entered = false;
+                state.caret_told = None;
+            }
+            _ => {}
+        }
+    }
+}
+
 impl State {
+    /// Tell the compositor which text field has focus, if that changed.
+    fn tell_caret(&mut self) {
+        let Some(t) = self.text_input.as_ref().filter(|_| self.text_entered) else {
+            return;
+        };
+        let caret = self.mem.caret;
+        let pressed = std::mem::take(&mut self.mem.caret_pressed);
+        if caret == self.caret_told && !pressed {
+            return;
+        }
+        match caret {
+            Some(r) => {
+                // Said again for a tap in a field that has focus: the
+                // keyboard may have been put away.
+                if self.caret_told.is_none() || pressed {
+                    t.enable();
+                }
+                t.set_cursor_rectangle(r.x as i32, r.y as i32, r.w as i32, r.h as i32);
+            }
+            None => t.disable(),
+        }
+        t.commit();
+        self.caret_told = caret;
+    }
+
     /// Ask for the pointer the last frame wanted, if it isn't shown yet.
     fn show_cursor(&mut self) {
         if let (Some(device), Some(serial)) = (&self.cursor_device, self.entered)
@@ -334,6 +418,15 @@ impl State {
         self.pixels.resize((w * h * 4) as usize, 0);
         crate::canvas::set_scale(k as f32);
         self.theme = desktop_theme(&self.desktop);
+        self.mem.motion.still =
+            self.desktop.accessibility.reduce_motion || !self.desktop.windows.animations;
+        if self.wheel.busy() {
+            self.input.scroll += if self.mem.motion.still {
+                std::mem::take(&mut self.wheel).rest()
+            } else {
+                self.wheel.step()
+            };
+        }
         // Immediate mode: a frame that handles input may change state (a page,
         // a selection) after drawing it. Lay out once more with the events
         // consumed so what we show matches the new state.
@@ -367,8 +460,10 @@ impl State {
                 &self.theme,
             );
         }
-        self.dirty = self.touch.frame_done(&mut self.input);
+        self.dirty =
+            self.touch.frame_done(&mut self.input) || self.mem.motion.moving || self.wheel.busy();
         self.show_cursor();
+        self.tell_caret();
         if self.desktop.accessibility.screen_reader && self.mem.focus != self.spoken {
             self.spoken = self.mem.focus;
             if let Some(label) = self.mem.focus.and_then(|f| self.mem.labels.get(&f)) {
@@ -546,6 +641,12 @@ impl SeatHandler for State {
     ) {
         if self.data_device.is_none() {
             self.data_device = Some(self.data_devices.get_data_device(qh, &seat));
+        }
+        if self.text_input.is_none() {
+            self.text_input = self
+                .text_inputs
+                .as_ref()
+                .map(|m| m.get_text_input(&seat, qh, TextInputData));
         }
         if capability == Capability::Keyboard && self.keyboard.is_none() {
             let repeat = Box::new(
@@ -1008,9 +1109,17 @@ impl PointerHandler for State {
                 PointerEventKind::Axis {
                     vertical,
                     horizontal,
+                    source,
                     ..
                 } => {
-                    self.input.scroll += vertical.absolute as f32;
+                    let by = vertical.absolute as f32;
+                    // A wheel turns in steps. Zooming (Ctrl) wants them as
+                    // they come, like the exact movement of a touchpad.
+                    if source == Some(wl_pointer::AxisSource::Wheel) && !self.modifiers.ctrl {
+                        self.wheel.turn(by);
+                    } else {
+                        self.input.scroll += by;
+                    }
                     self.input.scroll_x += horizontal.absolute as f32;
                 }
                 _ => {}

@@ -1499,11 +1499,11 @@ impl Settings {
                     );
                     ui.fill(list, radius::M, t.surface);
                     let rows = (list.h / 28.0) as usize;
-                    let off = (ui.mem_content("eu-apps-scroll").unwrap_or(0.0) as usize)
-                        .min(apps.len().saturating_sub(rows));
+                    let at = ui.mem_content("eu-apps-scroll").unwrap_or(0.0);
+                    let off = (at as usize).min(apps.len().saturating_sub(rows));
                     if ui.input.pointer.is_some_and(|p| list.contains(p)) && ui.input.scroll != 0.0
                     {
-                        let n = (off as f32 + ui.input.scroll / 28.0)
+                        let n = (at + ui.input.scroll / 28.0)
                             .clamp(0.0, apps.len().saturating_sub(rows) as f32);
                         ui.mem_set_content("eu-apps-scroll", n);
                     }
@@ -1669,7 +1669,7 @@ impl Settings {
             );
             changed |= ui.switch_row(
                 "Reduce motion",
-                "No window animations",
+                "Nothing slides, grows or fades",
                 &mut a.reduce_motion,
             );
         });
@@ -1974,7 +1974,7 @@ impl Settings {
                 changed = true;
             }
             changed |= ui.switch_row("Snap to screen edges", "Drag a window to the left or right edge to fill half the screen, to the top to maximize", &mut w.edge_snapping);
-            changed |= ui.switch_row("Animations", "Windows fade in when they open", &mut w.animations);
+            changed |= ui.switch_row("Animations", "Windows, menus and workspaces move smoothly", &mut w.animations);
         });
         ui.hint("Super+Tab shows all windows. Super+Page Up / Page Down switch workspaces; add Shift to take the window along.");
         if changed {

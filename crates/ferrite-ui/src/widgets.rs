@@ -148,6 +148,19 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.measure(label, text::BODY, FontWeight::Medium).0 + size::ICON + 3.0 * space::S + 4.0
     }
 
+    /// What's behind a sidebar item: it fades from one to the next.
+    fn sidebar_plate(&mut self, key: &str, r: Rect, selected: bool, hovered: bool) {
+        let t = self.theme;
+        let on = self.glide(&format!("{key}#on"), if selected { 1.0 } else { 0.0 });
+        let lit = hovered && !selected;
+        let lit = self.glide(&format!("{key}#lit"), if lit { 1.0 } else { 0.0 });
+        for (p, c) in [(lit, t.surface_hover), (on, t.accent_subtle)] {
+            if p > 0.0 {
+                self.fill(r, radius::M, c.with_alpha((c.a as f32 * p) as u8));
+            }
+        }
+    }
+
     /// A sidebar entry: glyph and label, accent-tinted when selected. Glyphs
     /// of well-known places (home, documents, pictures...) get their colour.
     #[allow(clippy::too_many_arguments)]
@@ -161,11 +174,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     ) -> bool {
         let t = self.theme;
         let (hovered, clicked) = self.interact_at(key, r);
-        if selected {
-            self.fill(r, radius::M, t.accent_subtle);
-        } else if hovered {
-            self.fill(r, radius::M, t.surface_hover);
-        }
+        self.sidebar_plate(key, r, selected, hovered);
         let gs = size::ICON;
         // Places and devices keep their own colour; anything else is plain.
         let color = match glyph_hue(g) {
@@ -230,11 +239,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     ) -> bool {
         let t = self.theme;
         let (hovered, clicked) = self.interact_at(key, r);
-        if selected {
-            self.fill(r, radius::M, t.accent_subtle);
-        } else if hovered {
-            self.fill(r, radius::M, t.surface_hover);
-        }
+        self.sidebar_plate(key, r, selected, hovered);
         let bs = 24.0;
         self.badge(
             g,
@@ -473,7 +478,8 @@ impl<'a, 'p> Ui<'a, 'p> {
         } else {
             at.1
         };
-        let r = Rect::new(x, y, w, h);
+        let p = self.enter(key);
+        let r = Rect::new(x, y - (1.0 - p) * 10.0, w, h);
         let mut chosen = None;
         let close = self.overlay(|ui| {
             ui.shadow(r, radius::L, elevation::HIGH);
@@ -569,12 +575,14 @@ impl<'a, 'p> Ui<'a, 'p> {
         let (ww, wh) = crate::canvas::logical_size(self.pix);
         let w = w.min(ww - 2.0 * space::L);
         let h = h.min(wh - 2.0 * space::L);
-        let card = Rect::new((ww - w) / 2.0, (wh - h) / 2.0, w, h);
+        // Comes up into place while the window behind it dims.
+        let p = self.enter("dialog");
+        let card = Rect::new((ww - w) / 2.0, (wh - h) / 2.0 + (1.0 - p) * 22.0, w, h);
         self.overlay(|ui| {
             ui.fill(
                 Rect::new(0.0, 0.0, ww, wh),
                 0.0,
-                Color::rgb(0, 0, 0).with_alpha(110),
+                Color::rgb(0, 0, 0).with_alpha((110.0 * p) as u8),
             );
             ui.shadow(card, radius::XL, elevation::HIGH);
             ui.fill(card, radius::XL, t.surface);

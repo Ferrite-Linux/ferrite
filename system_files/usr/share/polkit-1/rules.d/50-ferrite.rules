@@ -20,6 +20,12 @@ polkit.addRule(function(action, subject) {
     if (id.indexOf("org.projectatomic.rpmostree1.") == 0) {
         return polkit.Result.YES;
     }
+    // Flatpak apps for everyone (`flatpak install` in a terminal; Osmium's
+    // own are just for the user and need no permission at all).
+    if (id.indexOf("org.freedesktop.Flatpak.") == 0 &&
+        id != "org.freedesktop.Flatpak.override-parental-controls") {
+        return polkit.Result.YES;
+    }
     // Disks: mount, unmount, eject, format and check any drive.
     if (id.indexOf("org.freedesktop.udisks2.") == 0) {
         return polkit.Result.YES;

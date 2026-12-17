@@ -205,7 +205,7 @@ impl App for Greeter {
             );
             y += 124.0;
         }
-        if self.first_frame {
+        if self.first_frame || ui.mem.focus.is_none() {
             ui.mem.focus = Some(ferrite_ui::ui::id("Password"));
         }
         let field = Rect::new(col.x, y, col.w, 42.0);

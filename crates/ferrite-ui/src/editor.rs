@@ -1359,6 +1359,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             let c = ed.cursor;
             let x = text_x + ed.vcol(c.line, c.col) as f32 * cw - ed.scroll_x;
             let y = r.y + c.line as f32 * lh - off;
+            self.put_caret(Rect::new(x, y, 2.0, lh), r);
             let on =
                 self.input.has_events() || ((self.mem_seconds() * 1.8) as u32).is_multiple_of(2);
             if on && x >= text_x - 1.0 && x <= text_x + text_w && y > r.y - lh && y < r.bottom() {
