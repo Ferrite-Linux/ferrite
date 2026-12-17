@@ -44,6 +44,57 @@ fn discover() -> Vec<String> {
     list.dedup();
     list
 }
+/// Run `gio`, GNOME's file tool. It can't ask anything (a share that wants a
+/// password fails), and a server that never answers is given up on.
+fn gio(args: &[&str]) -> Option<std::process::Output> {
+    Command::new("timeout")
+        .args(["30", "gio"])
+        .args(args)
+        .env("LC_ALL", "C.UTF-8")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()
+}
+
+/// Connect to a server or share as a guest; no name or password is ever sent.
+/// A server gives the addresses of its shares, a share the folder it's at.
+fn connect(uri: &str) -> Option<Vec<String>> {
+    let uri = uri.trim_end_matches('/');
+    let o = gio(&["mount", "--anonymous", uri])?;
+    if !o.status.success() && !String::from_utf8_lossy(&o.stderr).contains("already mounted") {
+        return None;
+    }
+    let server_only = !uri.strip_prefix("smb://")?.contains('/');
+    let args: &[&str] = if server_only {
+        &["list", "--attributes=standard::target-uri", uri]
+    } else {
+        &["info", "--attributes=standard::type", uri]
+    };
+    let o = gio(args).filter(|o| o.status.success())?;
+    let text = String::from_utf8_lossy(&o.stdout);
+    if server_only {
+        return Some(text.lines().filter_map(share_address).collect());
+    }
+    local_path(&text)
+        .filter(|p| Path::new(p).is_dir())
+        .map(|p| vec![p.to_owned()])
+}
+
+/// The address of a share in a server's list. Its entries are only stand-ins
+/// ("smb://nas/._Music") that name the real one.
+fn share_address(line: &str) -> Option<String> {
+    let uri = line.split_once("standard::target-uri=")?.1;
+    let uri = uri.split_whitespace().next()?.trim_end_matches('/');
+    uri.starts_with("smb://").then(|| uri.to_owned())
+}
+
+/// The folder `gio info` says a share is at.
+fn local_path(info: &str) -> Option<&str> {
+    info.lines()
+        .find_map(|l| l.strip_prefix("local path: "))
+        .filter(|p| p.starts_with('/'))
+}
+
 impl Network {
     pub fn new() -> Self {
         let mut n = Self {
@@ -65,20 +116,9 @@ impl Network {
         .into();
         std::thread::spawn(move || {
             let result = if let Some(uri) = uri {
-                Command::new("/usr/libexec/ferrite-share")
-                    .arg(uri)
-                    .output()
-                    .ok()
-                    .filter(|o| o.status.success())
-                    .map(|o| {
-                        String::from_utf8_lossy(&o.stdout)
-                            .lines()
-                            .map(str::to_owned)
-                            .collect()
-                    })
-                    .ok_or_else(|| {
-                        "Could not connect. Check the address and guest access.".to_owned()
-                    })
+                connect(&uri).ok_or_else(|| {
+                    "Could not connect. Check the address and guest access.".to_owned()
+                })
             } else {
                 Ok(discover())
             };
@@ -108,6 +148,8 @@ impl Network {
     }
     pub fn show(&mut self, ui: &mut Ui) -> (bool, Option<PathBuf>) {
         if let Some(path) = self.path.take() {
+            // The folder shows with the next frame.
+            ui.mem.animating = true;
             return (true, Some(path));
         }
         let close = ui.dialog(580., 410., |ui, r| {
@@ -176,6 +218,21 @@ impl Network {
         });
         (close, None)
     }
+}
+#[test]
+fn lists_the_real_addresses() {
+    let line = "Music\t0\t(mountable)\tstandard::target-uri=smb://nas/Music";
+    assert_eq!(share_address(line).as_deref(), Some("smb://nas/Music"));
+    assert_eq!(share_address("Music\t0\t(mountable)"), None);
+}
+#[test]
+fn finds_the_shares_folder() {
+    let info = "uri: smb://nas/Music\nlocal path: /run/user/1000/gvfs/smb-share:server=nas,share=music\nattributes:\n";
+    assert_eq!(
+        local_path(info),
+        Some("/run/user/1000/gvfs/smb-share:server=nas,share=music")
+    );
+    assert_eq!(local_path("uri: smb://nas/Music\n"), None);
 }
 #[test]
 fn guest_addresses_only() {

@@ -30,6 +30,8 @@ pub struct Plan {
     pub blank: bool,
     pub encrypted: bool,
     pub sequence: Option<u64>,
+    /// An earlier attempt found this disk blank and wrote to it.
+    pub retry: bool,
     /// Image to install, in this system's container storage.
     pub source_image: String,
     /// Image the installed system will update from.
@@ -90,7 +92,7 @@ fn install(plan: &Plan, tx: &Sender<Progress>) -> Result<(), String> {
     {
         return Err("The disk changed or is no longer available. Start again.".into());
     }
-    if plan.blank {
+    if plan.blank && !plan.retry {
         super::disks::check_blank(&plan.disk, plan.sequence)?;
     }
     if (plan.blank || plan.encrypted) && !plan.source_image.starts_with("oci:") {
@@ -109,7 +111,7 @@ fn install(plan: &Plan, tx: &Sender<Progress>) -> Result<(), String> {
         }
         let mut c = Command::new("bootc");
         c.args(["install", "to-disk"]);
-        if !plan.blank {
+        if !plan.blank || plan.retry {
             c.arg("--wipe");
         }
         c.arg("--skip-fetch-check")

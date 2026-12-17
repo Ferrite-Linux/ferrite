@@ -11,6 +11,7 @@
 //!   ferrite-settings --screenshot DIR  render every page to DIR/*.png
 
 mod backup;
+mod bookmarks;
 mod pages;
 mod system;
 mod welcome;

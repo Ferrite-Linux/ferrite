@@ -61,7 +61,7 @@ RUN dnf -y install --setopt=install_weak_deps=False \
 # reader's voice, Flathub (Osmium) and libmpv (Media).
 RUN dnf -y install --setopt=install_weak_deps=False \
         pipewire pipewire-pulseaudio pipewire-alsa wireplumber \
-        bluez pipewire-utils python3-gobject gvfs-smb gvfs-fuse avahi avahi-tools cryptsetup \
+        bluez pipewire-utils gvfs-smb gvfs-fuse avahi avahi-tools cryptsetup \
         cups cups-filters sane-backends sane-airscan \
         upower power-profiles-daemon \
         udisks2 accountsservice xdg-user-dirs \
@@ -119,8 +119,8 @@ FROM runtime AS desktop
 ARG FEDORA_VERSION
 LABEL org.opencontainers.image.title="Ferrite" \
       org.opencontainers.image.description="Ferrite OS - Fedora base, Rust userland on top" \
-      org.opencontainers.image.version="0.5.2" \
-      version="0.5.2" \
+      org.opencontainers.image.version="0.5.3" \
+      version="0.5.3" \
       org.opencontainers.image.source="https://github.com/Ferrite-Linux/ferrite" \
       org.opencontainers.image.licenses="MIT OR Apache-2.0" \
       containers.bootc=1

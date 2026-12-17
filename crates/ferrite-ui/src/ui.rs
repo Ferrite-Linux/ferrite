@@ -161,6 +161,8 @@ pub struct UiMemory {
     /// Height each group had last frame, so its background can be drawn
     /// before its rows.
     pub(crate) group_heights: std::collections::HashMap<Id, f32>,
+    /// The pointer to show: what it does where it is, as this frame drew it.
+    pub cursor: crate::CursorIcon,
     /// Set by the app: put this on the clipboard (the backend takes it).
     pub clipboard_out: Option<Clip>,
     /// Set by the app: fetch the clipboard (arrives as `Input::paste`).
@@ -245,6 +247,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         let area = Rect::new(0.0, 0.0, lw, lh);
         mem.prev_focus_order = std::mem::take(&mut mem.focus_order);
         mem.animating = false;
+        mem.cursor = Default::default();
         mem.overlay_prev = std::mem::take(&mut mem.overlay_now);
         // Tab / Shift-Tab move focus using last frame's order.
         let mut ui = Self {
@@ -1061,6 +1064,9 @@ impl<'a, 'p> Ui<'a, 'p> {
             )
         });
         let hovered = self.hovered(r);
+        if hovered {
+            self.mem.cursor = crate::CursorIcon::Text;
+        }
         if self.input.pressed && hovered {
             self.mem.focus = Some(wid);
         }
@@ -1422,6 +1428,10 @@ impl<'a, 'p> Ui<'a, 'p> {
         let go = Rect::new(r.right() - 37.0, r.y + (r.h - 32.0) / 2.0, 32.0, 32.0);
         let ready = !busy && !value.is_empty();
         let (hovered, clicked) = self.interact_at(&format!("{key}/go"), go);
+        if hovered {
+            // The button in the field isn't text.
+            self.mem.cursor = Default::default();
+        }
         if busy {
             self.spinner(go.x + 16.0, go.y + 16.0, 8.0);
         } else {

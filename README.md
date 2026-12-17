@@ -8,7 +8,7 @@ compositor and shell, login screen, installer, Settings, software centre and
 everyday apps, with a dark and a light style, colourful wallpapers and icons,
 and the Fe hexagon from the boot splash to the desktop.
 
-## Updating to 0.5.2
+## Updating to 0.5.3
 
 Open **Osmium → Updates**, check for updates, download the changed layers and restart. Existing installations on the stable channel keep their current desktop layout. See the [Home guide](docs/home.md) for new shortcuts, settings and limitations.
 

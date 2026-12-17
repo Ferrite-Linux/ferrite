@@ -1,5 +1,6 @@
 //! A schedule is bound to an existing destination using a random marker.
 //! Never recreate a missing mount or overwrite an earlier snapshot.
+use crate::welcome::{Copied, copy_to};
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -55,8 +56,12 @@ pub fn run() -> io::Result<()> {
     let (src, dst, id): (PathBuf, PathBuf, String) = serde_json::from_slice(&fs::read(&path)?)?;
     let result = snapshot(&src, &dst, &id);
     let status = match &result {
-        Ok(dir) => format!("Latest daily copy saved in {}", dir.display()),
-        Err(e) => format!("Daily backup incomplete. {e}"),
+        Ok(c) => format!(
+            "Latest daily copy saved in {}.{}",
+            c.dir.display(),
+            c.problems()
+        ),
+        Err(e) => format!("The last daily backup failed. {e}"),
     };
     fs::write(path.with_extension("status"), status)?;
     result.map(|_| ())
@@ -64,7 +69,7 @@ pub fn run() -> io::Result<()> {
 pub fn status() -> String {
     fs::read_to_string(config().with_extension("status")).unwrap_or_default()
 }
-fn snapshot(src: &Path, dst: &Path, id: &str) -> io::Result<PathBuf> {
+fn snapshot(src: &Path, dst: &Path, id: &str) -> io::Result<Copied> {
     if dst.canonicalize()? != dst
         || src.canonicalize()? != src
         || !dst
@@ -78,10 +83,17 @@ fn snapshot(src: &Path, dst: &Path, id: &str) -> io::Result<PathBuf> {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    let (copy, _, _) = crate::welcome::copy_tree(src, dst)?;
+    // Always the same name until it's whole: what's left of a copy cut short
+    // (switched off, unplugged) goes before the next one, so they can't pile up.
+    let partial = dst.join(format!(".ferrite-partial-{id}"));
+    if partial.symlink_metadata().is_ok() {
+        fs::remove_dir_all(&partial)?;
+    }
+    let mut copy = copy_to(src, &partial)?;
     let version = dst.join(format!("Ferrite backup {stamp}"));
-    fs::rename(copy, &version)?;
-    Ok(version)
+    fs::rename(&partial, &version)?;
+    copy.dir = version;
+    Ok(copy)
 }
 #[test]
 fn disconnected_destination_and_restore() {
@@ -95,11 +107,16 @@ fn disconnected_destination_and_restore() {
     assert!(snapshot(&src, &dst, "test").is_err());
     assert_eq!(fs::read_dir(&dst).unwrap().count(), 0);
     fs::write(dst.join(".ferrite-test"), []).unwrap();
-    let old = snapshot(&src, &dst, "test").unwrap();
+    // What an interrupted backup left goes away.
+    fs::create_dir(dst.join(".ferrite-partial-test")).unwrap();
+    fs::write(dst.join(".ferrite-partial-test/half"), "x").unwrap();
+    let old = snapshot(&src, &dst, "test").unwrap().dir;
+    assert!(!dst.join(".ferrite-partial-test").exists());
+    assert!(!old.join("half").exists());
     fs::write(src.join("file"), "second").unwrap();
-    let new = snapshot(&src, &dst, "test").unwrap();
+    let new = snapshot(&src, &dst, "test").unwrap().dir;
     assert_ne!(old, new);
-    let restored = crate::welcome::copy_tree(&old, &root).unwrap().0;
+    let restored = crate::welcome::copy_tree(&old, &root).unwrap().dir;
     assert_eq!(fs::read_to_string(restored.join("file")).unwrap(), "first");
     assert_eq!(fs::read_to_string(new.join("file")).unwrap(), "second");
     fs::remove_dir_all(root).unwrap();

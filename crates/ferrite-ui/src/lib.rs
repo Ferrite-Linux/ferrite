@@ -21,6 +21,7 @@ mod wayland;
 pub mod widgets;
 
 pub use canvas::{FontWeight, Rect, TextEngine};
+pub use cursor::CursorIcon;
 pub use glyphs::Glyph;
 pub use icons::Image;
 pub use theme::{Color, Hue, Shadow, Theme, elevation, radius, size, space};

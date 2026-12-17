@@ -139,7 +139,9 @@ fn screenshots(config: Config, dir: &std::path::Path) {
     for (name, page) in shots {
         app.page = page;
         app.disks = Ok(sample_disks.clone());
-        app.selected = Some(0);
+        app.clean = vec![true, false];
+        // The disk page with the one that is refused, for its warning.
+        app.selected = Some(usize::from(page == Page::Disk));
         if page != Page::Welcome && page != Page::Disk {
             app.full_name = "Ada Lovelace".into();
             app.username = "ada".into();
@@ -159,6 +161,7 @@ fn headless_install(config: Config, disk: String) {
     let plan = install::Plan {
         sequence: disks::sequence(&disk),
         blank: false,
+        retry: false,
         encrypted: false,
         disk,
         source_image: config.source_image,

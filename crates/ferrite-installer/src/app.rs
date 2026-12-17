@@ -44,6 +44,11 @@ pub struct Installer {
     blank: bool,
     encrypted: bool,
     sequences: Vec<Option<u64>>,
+    /// Which disks are blank (in the order of `disks`).
+    pub clean: Vec<bool>,
+    /// A blank disk we started writing to: no longer blank if that failed,
+    /// but nothing on it is anyone's, so trying again is fine.
+    ours: Option<(String, u64)>,
     pub full_name: String,
     pub username: String,
     username_edited: bool,
@@ -67,6 +72,8 @@ impl Installer {
             blank: true,
             encrypted: false,
             sequences: vec![],
+            clean: vec![],
+            ours: None,
             full_name: String::new(),
             username: String::new(),
             username_edited: false,
@@ -89,6 +96,13 @@ impl Installer {
             .flatten()
             .map(|d| disks::sequence(&d.path))
             .collect();
+        self.clean = self
+            .disks
+            .iter()
+            .flatten()
+            .zip(&self.sequences)
+            .map(|(d, &seq)| disks::check_blank(&d.path, seq).is_ok())
+            .collect();
         self.selected = match &self.disks {
             Ok(d) if d.len() == 1 => Some(0),
             _ => None,
@@ -97,6 +111,27 @@ impl Installer {
 
     fn disk(&self) -> Option<&Disk> {
         self.disks.as_ref().ok()?.get(self.selected?)
+    }
+
+    fn selected_sequence(&self) -> Option<u64> {
+        self.sequences.get(self.selected?).copied().flatten()
+    }
+
+    /// The selected disk is the one an attempt before this one wrote to.
+    fn retrying(&self) -> bool {
+        self.ours.as_ref().is_some_and(|(path, seq)| {
+            self.disk().is_some_and(|d| d.path == *path) && self.selected_sequence() == Some(*seq)
+        })
+    }
+
+    /// The selected disk has something on it, and existing systems are protected.
+    fn refused(&self) -> bool {
+        self.blank
+            && !self.config.dry_run
+            && !self.retrying()
+            && self
+                .selected
+                .is_some_and(|i| self.clean.get(i) == Some(&false))
     }
 }
 
@@ -160,9 +195,8 @@ impl Installer {
             disk: disk.path.clone(),
             blank: self.blank,
             encrypted: self.encrypted,
-            sequence: self
-                .selected
-                .and_then(|i| self.sequences.get(i).copied().flatten()),
+            sequence: self.selected_sequence(),
+            retry: self.retrying(),
             source_image: self.config.source_image.clone(),
             target_image: self.config.target_image.clone(),
             username: self.username.clone(),
@@ -191,7 +225,16 @@ impl ferrite_ui::App for Installer {
         while let Ok(p) = rx.try_recv() {
             changed = true;
             match p {
-                Progress::Step(s) => self.step = s,
+                Progress::Step(s) => {
+                    self.step = s;
+                    // The checks are behind us: from here on the disk is written.
+                    if s == 1 && self.blank && !self.encrypted {
+                        self.ours = self
+                            .disk()
+                            .map(|d| d.path.clone())
+                            .zip(self.selected_sequence());
+                    }
+                }
                 Progress::Log(l) => {
                     self.log.push(l);
                     if self.log.len() > 500 {
@@ -336,20 +379,30 @@ impl ferrite_ui::App for Installer {
                         Ok(d) => {
                             ui.group("disks", |ui| {
                                 for (i, disk) in d.iter().enumerate() {
+                                    let mut detail = disk.detail();
+                                    if self.clean.get(i) == Some(&true) {
+                                        detail.push_str("  ·  blank");
+                                    }
                                     if ui.list_row(
                                         &disk.path,
                                         &disk.title(),
-                                        &disk.detail(),
+                                        &detail,
                                         self.selected == Some(i),
                                     ) {
                                         self.selected = Some(i);
                                     }
                                 }
                             });
+                            if self.refused() {
+                                ui.callout(
+                                    "This disk isn't blank. Choose another, or turn off “Protect existing systems” to erase it.",
+                                    t.warning,
+                                );
+                            }
                         }
                     }
                 });
-                let ok = self.disk().is_some();
+                let ok = self.disk().is_some() && !self.refused();
                 if self.nav(
                     ui,
                     nav,

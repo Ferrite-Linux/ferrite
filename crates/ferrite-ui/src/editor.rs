@@ -1235,6 +1235,9 @@ impl<'a, 'p> Ui<'a, 'p> {
         if !self.input.down {
             ed.dragging = false;
         }
+        if hovered || ed.dragging {
+            self.mem.cursor = crate::CursorIcon::Text;
+        }
 
         // ---- drawing ----
         let first = (off / lh).floor() as usize;

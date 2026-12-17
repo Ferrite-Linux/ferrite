@@ -28,13 +28,18 @@ use smithay_client_toolkit::{
                 wl_surface,
             },
         },
+        protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{
+            Shape, WpCursorShapeDeviceV1,
+        },
     },
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
     seat::{
         Capability, SeatHandler, SeatState,
         keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
-        pointer::{PointerEvent, PointerEventKind, PointerHandler},
+        pointer::{
+            PointerEvent, PointerEventKind, PointerHandler, cursor_shape::CursorShapeManager,
+        },
     },
     shell::{
         WaylandSurface,
@@ -50,7 +55,7 @@ use smithay_client_toolkit::{
 };
 
 use crate::ui::{Clip, Mods, Pasted};
-use crate::{App, Input, Key, TextEngine, Theme, UiMemory, WindowOptions, draw_frame};
+use crate::{App, CursorIcon, Input, Key, TextEngine, Theme, UiMemory, WindowOptions, draw_frame};
 
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
@@ -88,6 +93,13 @@ struct State {
     frame_pending: bool,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
+    /// Names the pointer we want to the compositor, which draws it.
+    cursor_shapes: Option<CursorShapeManager>,
+    cursor_device: Option<WpCursorShapeDeviceV1>,
+    /// Serial of the pointer entering the window, while it's in there.
+    entered: Option<u32>,
+    /// The pointer asked for since it entered.
+    shown_cursor: Option<CursorIcon>,
     modifiers: Modifiers,
     loop_handle: LoopHandle<'static, State>,
     data_devices: DataDeviceManagerState,
@@ -212,6 +224,10 @@ pub fn run(app: Box<dyn App>, options: WindowOptions) -> Result<(), Box<dyn std:
         frame_pending: false,
         keyboard: None,
         pointer: None,
+        cursor_shapes: CursorShapeManager::bind(&globals, &qh).ok(),
+        cursor_device: None,
+        entered: None,
+        shown_cursor: None,
         modifiers: Modifiers::default(),
         loop_handle: event_loop.handle(),
         data_devices,
@@ -264,7 +280,34 @@ pub fn run(app: Box<dyn App>, options: WindowOptions) -> Result<(), Box<dyn std:
     Ok(())
 }
 
+/// The pointers Ferrite's apps use, as the protocol names them.
+fn shape(icon: CursorIcon) -> Shape {
+    match icon {
+        CursorIcon::Text => Shape::Text,
+        CursorIcon::Pointer => Shape::Pointer,
+        CursorIcon::Grab => Shape::Grab,
+        CursorIcon::Grabbing => Shape::Grabbing,
+        CursorIcon::EwResize => Shape::EwResize,
+        CursorIcon::NsResize => Shape::NsResize,
+        CursorIcon::Crosshair => Shape::Crosshair,
+        CursorIcon::NotAllowed => Shape::NotAllowed,
+        CursorIcon::Wait => Shape::Wait,
+        CursorIcon::Progress => Shape::Progress,
+        _ => Shape::Default,
+    }
+}
+
 impl State {
+    /// Ask for the pointer the last frame wanted, if it isn't shown yet.
+    fn show_cursor(&mut self) {
+        if let (Some(device), Some(serial)) = (&self.cursor_device, self.entered)
+            && self.shown_cursor != Some(self.mem.cursor)
+        {
+            device.set_shape(serial, shape(self.mem.cursor));
+            self.shown_cursor = Some(self.mem.cursor);
+        }
+    }
+
     fn draw(&mut self, qh: &QueueHandle<Self>) {
         let wanted = self.app.window_size();
         if wanted != self.wanted_size && !self.size_fixed {
@@ -315,6 +358,7 @@ impl State {
             );
         }
         self.dirty = false;
+        self.show_cursor();
         if self.desktop.accessibility.screen_reader && self.mem.focus != self.spoken {
             self.spoken = self.mem.focus;
             if let Some(label) = self.mem.focus.and_then(|f| self.mem.labels.get(&f)) {
@@ -506,6 +550,11 @@ impl SeatHandler for State {
         }
         if capability == Capability::Pointer && self.pointer.is_none() {
             self.pointer = self.seat_state.get_pointer(qh, &seat).ok();
+            self.cursor_device = self
+                .cursor_shapes
+                .as_ref()
+                .zip(self.pointer.as_ref())
+                .map(|(m, p)| m.get_shape_device(p, qh));
         }
     }
     fn remove_capability(
@@ -523,6 +572,10 @@ impl SeatHandler for State {
         if capability == Capability::Pointer
             && let Some(p) = self.pointer.take()
         {
+            if let Some(d) = self.cursor_device.take() {
+                d.destroy();
+            }
+            self.entered = None;
             p.release();
         }
     }
@@ -879,10 +932,16 @@ impl PointerHandler for State {
             }
             let pos = (event.position.0 as f32, event.position.1 as f32);
             match event.kind {
-                PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
-                    self.input.pointer = Some(pos)
+                PointerEventKind::Enter { serial } => {
+                    self.input.pointer = Some(pos);
+                    self.entered = Some(serial);
+                    self.shown_cursor = None;
                 }
-                PointerEventKind::Leave { .. } => self.input.pointer = None,
+                PointerEventKind::Motion { .. } => self.input.pointer = Some(pos),
+                PointerEventKind::Leave { .. } => {
+                    self.input.pointer = None;
+                    self.entered = None;
+                }
                 PointerEventKind::Press {
                     button: BTN_LEFT,
                     serial,
