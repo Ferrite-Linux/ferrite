@@ -433,7 +433,8 @@ impl Target {
         self.root = format!("/dev/mapper/{MAPPER}");
         self.recovery_key = Some(key);
         self.kargs = vec![
-            format!("rd.luks.uuid=luks-{uuid}"),
+            // The name is what the question for the password says.
+            format!("rd.luks.name={uuid}=ferrite"),
             // SSDs need to hear about deleted files to stay fast.
             "rd.luks.options=discard".into(),
         ];
@@ -483,7 +484,19 @@ impl Target {
         run_logged(cmd_of("sync", &[]), log)?;
         self.unmount();
         if self.encrypted {
-            run_logged(cmd_of("cryptsetup", &["close", MAPPER]), log)?;
+            // Something like udev often still looks at it for a moment. All
+            // is written by now, so staying open isn't a failure.
+            let mut closed = false;
+            for _ in 0..10 {
+                closed = run_logged(cmd_of("cryptsetup", &["close", MAPPER]), &|_| ()).is_ok();
+                if closed {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+            if !closed {
+                log("The encrypted disk stays open until the restart.".into());
+            }
         }
         Ok(self.recovery_key.take())
     }

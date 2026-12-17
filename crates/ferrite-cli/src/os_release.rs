@@ -30,7 +30,7 @@ mod tests {
         let rel = parse(text);
         assert_eq!(rel["ID"], "ferrite");
         assert_eq!(rel["ID_LIKE"], "fedora");
-        assert_eq!(rel["PRETTY_NAME"], "Ferrite 0.5.4");
+        assert_eq!(rel["PRETTY_NAME"], "Ferrite 0.6.0");
     }
 
     #[test]

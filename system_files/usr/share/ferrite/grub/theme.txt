@@ -1,0 +1,68 @@
+# Ferrite's boot menu. The pictures are made by
+# crates/ferrite-ui/examples/grub_theme.rs.
+title-text: ""
+desktop-image: "background.png"
+desktop-image-scale-method: "crop"
+desktop-color: "#141110"
+terminal-font: "Ferrite Regular 14"
+# All of the screen, so starting a system goes straight to black.
+terminal-left: "0"
+terminal-top: "0"
+terminal-width: "100%"
+terminal-height: "100%"
+terminal-border: "0"
+
++ image {
+  left = 50%-72
+  top = 20%-72
+  width = 144
+  height = 144
+  file = "logo.png"
+}
+
++ boot_menu {
+  left = 50%-270
+  top = 20%+100
+  width = 540
+  height = 60%-110
+  menu_pixmap_style = "menu_*.png"
+  item_font = "Ferrite Regular 18"
+  item_color = "#b8aea8"
+  selected_item_color = "#ffffff"
+  # The same box, not to be seen: keeps the rows evenly apart.
+  item_pixmap_style = "item_*.png"
+  selected_item_pixmap_style = "select_*.png"
+  # The box reaches 10 past the row on every side.
+  item_height = 24
+  item_padding = 8
+  item_spacing = 26
+  item_icon_space = 0
+  icon_width = 0
+  icon_height = 0
+  scrollbar = false
+}
+
++ progress_bar {
+  id = "__timeout__"
+  left = 50%-110
+  top = 80%+18
+  width = 220
+  # GRUB never makes it lower than text; only the top edge shows.
+  height = 28
+  text = ""
+  bar_style = "bar_*.png"
+  highlight_style = "fill_*.png"
+  highlight_overlay = true
+  show_text = false
+}
+
++ label {
+  left = 50%-270
+  top = 100%-56
+  width = 540
+  height = 24
+  align = "center"
+  font = "Ferrite Regular 14"
+  color = "#8f857f"
+  text = "Up and down: choose    Enter: start    E: edit"
+}

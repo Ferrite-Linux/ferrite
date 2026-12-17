@@ -315,6 +315,7 @@ fn smallest(p: &Part) -> Result<u64, String> {
                 .map(|b| b / 10 * 12)
                 .ok_or_else(|| "Couldn't read the partition.".into())
         }
+        "BitLocker" => Err("Windows is encrypted with BitLocker. Make free space in Windows first (Disk Management, “Shrink Volume”), then come back here.".into()),
         _ => Err("This kind of partition can't be made smaller.".into()),
     }
 }

@@ -30,7 +30,7 @@ live target=arch: (build target)
     sudo podman build --platform linux/{{target}} -f Containerfile.live \
         --build-arg BASE={{image}}:{{target}} -t {{image}}-live:{{target}} .
 
-# Live installer ISO -> output/ferrite-live-<arch>.iso (UEFI). Boots into the graphical
+# Live installer ISO -> output/ferrite-live-<arch>.iso (UEFI, and legacy BIOS on x86_64). Boots into the graphical
 # installer; the Ferrite image is on the disc as the install payload.
 live-iso target=arch: (live target)
     mkdir -p output

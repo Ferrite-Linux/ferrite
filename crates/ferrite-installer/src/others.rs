@@ -6,7 +6,7 @@ use ferrite_sys::bootmenu::{Other, Start};
 
 use crate::layout::{self, Part, looking_into};
 
-fn uuid(node: &str) -> Option<String> {
+pub fn uuid(node: &str) -> Option<String> {
     let out = std::process::Command::new("blkid")
         .args(["-p", "-s", "UUID", "-o", "value", node])
         .output()

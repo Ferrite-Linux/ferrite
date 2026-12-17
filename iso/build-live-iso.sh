@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Assemble the Ferrite live installer ISO (UEFI) from two container images:
+# Assemble the Ferrite live installer ISO (UEFI with or without Secure Boot,
+# and on x86_64 also legacy BIOS) from two container images:
 #   LIVE     the live installer image (Containerfile.live): becomes the squashfs root
 #   PAYLOAD  the Ferrite image to install: stored on the disc as an OCI layout
 # Runs in a privileged Fedora container with the host's container storage mounted
@@ -7,6 +8,8 @@
 #
 # Disc layout:
 #   EFI/BOOT/{BOOT<arch>.EFI (shim), grub<arch>.efi (GRUB cd build), grub.cfg}
+#   boot/grub2/               the menu, its theme, and GRUB's modules for a BIOS
+#   images/eltorito.img       GRUB for a BIOS (x86_64)
 #   images/efiboot.img        FAT image with the same EFI files (El Torito)
 #   images/{vmlinuz,initramfs.img}
 #   LiveOS/squashfs.img       root filesystem, booted by dracut dmsquash-live
@@ -22,7 +25,7 @@ case "$(uname -m)" in
 esac
 
 dnf -y -q install --setopt=install_weak_deps=False \
-    podman skopeo squashfs-tools xorriso dosfstools mtools libselinux-utils findutils gawk >/dev/null
+    podman skopeo grub2-tools-minimal grub2-tools squashfs-tools xorriso dosfstools mtools libselinux-utils findutils gawk >/dev/null
 
 # /work: a host directory, so the big tree isn't written into the container layer
 work=$(mktemp -d /work/ferrite-iso.XXXX)
@@ -67,32 +70,56 @@ cp "$shim" "$iso/EFI/BOOT/BOOT$EFI_ARCH.EFI"
 cp "$mm"   "$iso/EFI/BOOT/mm$efi.efi"
 cp "$gcd"  "$iso/EFI/BOOT/grub$efi.efi"
 args="root=live:CDLABEL=$LABEL rd.live.image rd.live.overlay.overlayfs=1"
-cat > "$iso/EFI/BOOT/grub.cfg" <<GRUB
+grub=$iso/boot/grub2
+mkdir -p "$grub/themes"
+cp -r "$root/usr/share/ferrite/grub" "$grub/themes/ferrite"
+cat > "$grub/grub.cfg" <<GRUB
 set default=0
 set timeout=8
-set menu_color_normal=light-gray/black
-set menu_color_highlight=black/light-cyan
-set color_normal=white/black
-set color_highlight=black/light-cyan
 insmod all_video
 set gfxpayload=keep
 search --no-floppy --set=root -l '$LABEL'
 
-menuentry 'Ferrite Home    |    Start installer' {
+# With Secure Boot GRUB only takes the font it has built in. Without any font
+# the menu stays plain text.
+set theme_dir=(\$root)/boot/grub2/themes/ferrite
+set ferrite_font=
+if loadfont \$theme_dir/inter-18.pf2; then
+    loadfont \$theme_dir/inter-14.pf2
+    set ferrite_font=1
+elif loadfont (memdisk)/fonts/unicode.pf2; then
+    set ferrite_font=1
+elif loadfont unicode; then
+    set ferrite_font=1
+fi
+if [ "\$ferrite_font" = 1 ]; then
+    insmod gfxterm
+    insmod gfxmenu
+    insmod png
+    set gfxmode=auto
+    if terminal_output gfxterm; then
+        set theme=\$theme_dir/theme.txt
+        export theme
+    fi
+fi
+
+menuentry 'Install Ferrite' {
     # Serial console left out: with one, plymouth shows text instead of the splash.
     linux /images/vmlinuz $args rhgb quiet plymouth.ignore-serial-consoles
     initrd /images/initramfs.img
 }
-menuentry 'Diagnostics     |    Show boot messages' {
+menuentry 'Install Ferrite (show boot messages)' {
     linux /images/vmlinuz $args console=$console console=tty0
     initrd /images/initramfs.img
 }
-menuentry 'Recovery        |    Text console' {
+menuentry 'Text console' {
     linux /images/vmlinuz $args console=$console console=tty0 systemd.unit=multi-user.target
     initrd /images/initramfs.img
 }
 GRUB
-mkdir -p "$iso/EFI/fedora" && cp "$iso/EFI/BOOT/grub.cfg" "$iso/EFI/fedora/grub.cfg"
+# Same menu whichever way the computer starts.
+cp "$grub/grub.cfg" "$iso/EFI/BOOT/grub.cfg"
+mkdir -p "$iso/EFI/fedora" && cp "$grub/grub.cfg" "$iso/EFI/fedora/grub.cfg"
 
 efiboot=$iso/images/efiboot.img
 mkfs.vfat -C -n EFIBOOT "$efiboot" 16384 >/dev/null
@@ -108,10 +135,25 @@ echo "== squashfs"
 mksquashfs "$root" "$iso/LiveOS/squashfs.img" -comp zstd -Xcompression-level 15 \
     -xattrs -xattrs-exclude "^security.selinux$" -pf "$labels" -noappend -quiet -no-progress
 
+bios=()
+if [ "$efi" = x64 ]; then
+    echo "== BIOS boot files"
+    mods=$root/usr/lib/grub/i386-pc
+    cp -r "$mods" "$grub/i386-pc"
+    rm -f "$grub"/i386-pc/*.{img,image,module,exec}
+    grub2-mkimage -O i386-pc-eltorito -d "$mods" -o "$iso/images/eltorito.img" \
+        -p /boot/grub2 iso9660 biosdisk
+    # The first sector starts GRUB from a USB stick, the El Torito one from a DVD.
+    bios=(--grub2-mbr "$mods/boot_hybrid.img" -partition_offset 16
+        -b images/eltorito.img -no-emul-boot -boot-load-size 4
+        -boot-info-table --grub2-boot-info -eltorito-alt-boot)
+fi
+
 echo "== ISO"
 xorriso -as mkisofs -quiet -o "$OUT.tmp" -V "$LABEL" -R -J -joliet-long \
-    -e images/efiboot.img -no-emul-boot \
-    -append_partition 2 0xef "$efiboot" -appended_part_as_gpt \
+    "${bios[@]}" \
+    -e --interval:appended_partition_2:all:: -no-emul-boot \
+    -append_partition 2 C12A7328-F81F-11D2-BA4B-00A0C93EC93B "$efiboot" -appended_part_as_gpt \
     "$iso"
 mv "$OUT.tmp" "$OUT"
 ls -la "$OUT"

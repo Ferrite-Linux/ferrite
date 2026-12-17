@@ -8,7 +8,7 @@ compositor and shell, login screen, installer, Settings, software centre and
 everyday apps, with a dark and a light style, colourful wallpapers and icons,
 and the Fe hexagon from the boot splash to the desktop.
 
-## Updating to 0.5.4
+## Updating to 0.6.0
 
 Open **Osmium → Updates**, check for updates, download the changed layers and restart. Existing installations on the stable channel keep their current desktop layout. See the [Home guide](docs/home.md) for new shortcuts, settings and limitations.
 
@@ -30,7 +30,8 @@ from `quay.io/fedora/fedora-bootc`. That means:
 Containerfile              the OS: Fedora bootc base + desktop + branding + Rust binaries
 Containerfile.live         live installer: the Ferrite image booting into ferrite-installer
 live_files/                files copied onto / in the live installer only
-iso/build-live-iso.sh      assembles the bootable live ISO (squashfs + payload + UEFI boot)
+iso/build-live-iso.sh      assembles the bootable live ISO (squashfs + payload + UEFI and BIOS boot)
+iso/test-install.sh       installs from the ISO in a VM and starts the result (CI)
 system_files/              files copied as-is onto /
   usr/lib/os-release         NAME=Ferrite, ID=ferrite, ID_LIKE=fedora
   usr/share/ferrite/logo.txt fastfetch logo
@@ -91,7 +92,8 @@ Tested on Apple Silicon, in a Fedora 44 Lima VM with rootful podman:
   the graphical installer; installed from the disc's payload to a blank disk in about two
   minutes. The installed disk boots to `running`, and the account, password, hostname
   and sudo from the installer all work.
-- BIOS (legacy) boot of the ISO isn't set up: UEFI only, on both architectures.
+- Every release with ISOs is installed from the x86_64 ISO in CI first, four ways: legacy BIOS,
+  legacy BIOS beside another Linux, UEFI, and UEFI with Secure Boot beside Windows partitions.
 - Desktop (`just qcow2 arm64`, QEMU virtio-gpu): boots to the login screen; signing in
   starts the desktop. Tested: Super+Enter terminal, launcher (search, keyboard and
   mouse), titlebar drag / double-click maximize / minimize / close, Super+Up, task
@@ -101,7 +103,7 @@ Tested on Apple Silicon, in a Fedora 44 Lima VM with rootful podman:
 
 ## Installer ISO
 
-`just live-iso arm64` builds `output/ferrite-live-arm64.iso` (UEFI; write it to a USB stick
+`just live-iso arm64` builds `output/ferrite-live-arm64.iso` (write it to a USB stick
 or boot it in a VM). It starts Ferrite's own graphical installer on Ferrite's own
 compositor: no Anaconda, no Lorax, no bootc-image-builder.
 
@@ -111,9 +113,25 @@ compositor: no Anaconda, no Lorax, no bootc-image-builder.
   standard `dmsquash-live` (`root=live:CDLABEL=FERRITE-LIVE`, RAM overlay);
 - the Ferrite image is stored on the disc as an OCI layout in `payload/`. The installer
   finds it at `/run/initramfs/live/payload` and runs
-  `bootc install to-disk --source-imgref oci:...`, so nothing is copied into RAM.
+  `bootc install to-filesystem --source-imgref oci:...`, so nothing is copied into RAM.
+  With an internet connection it offers the newest image from the registry instead, checked
+  against our signature, and goes back to the one on the disc if that fails.
 
-Boot uses Fedora's signed shim and GRUB (CD build), so Secure Boot works as for Fedora.
+The installer makes the partitions itself (`crates/ferrite-installer/src/target.rs`): its own
+EFI partition, `/boot`, and a btrfs root, encrypted with LUKS2 unless that's turned off.
+Beside another system it uses free space, or makes an NTFS, ext4 or btrfs partition smaller
+after a test run; it never writes to the other system's EFI partition. Other systems get an
+entry in GRUB's menu. With an old BIOS, disks up to 2 TB get a classic partition table,
+which old computers start from most reliably. Not possible: keeping a system that starts a
+different way than the installer did (UEFI or BIOS), and adding to a classic table that
+already has four partitions or an extended one.
+
+Boot uses Fedora's signed shim and GRUB (CD build), so Secure Boot works as for Fedora. On
+x86_64 the ISO also starts with a legacy BIOS, from a DVD and from a USB stick.
+
+GRUB's theme is in `system_files/usr/share/ferrite/grub`, drawn by
+`cargo run -p ferrite-ui --example grub_theme`. `ferrite-boot-menu.service` keeps the copy in
+`/boot` up to date; your own menu entries go into `/boot/grub2/user-menu.cfg`.
 SELinux labels are computed from the image's own `file_contexts` and written into the
 squashfs, so the live system runs enforcing. The live media has a root shell on tty2 and
 on the serial console for troubleshooting (like Fedora install media); installed systems
@@ -233,7 +251,7 @@ being the only one. GNOME (GTK4/libadwaita) and Flatpak apps follow the style an
 accent too, and switch live when you change it: `ferrite-portal` answers their
 `org.freedesktop.appearance` settings through xdg-desktop-portal.
 
-Not there yet: an on-screen keyboard, and turning the screen by itself on tablets. The screen reader is a
+Not there yet: turning the screen by itself on tablets. The screen reader is a
 simple one built into the desktop (speech-dispatcher): it reads notifications and the
 focused field in Ferrite's own apps, not other apps (Orca can be installed for that).
 Parental controls are a soft limit: they stop the launcher from starting other apps
@@ -338,7 +356,9 @@ and other tools rely on it). Ferrite's own version is `FERRITE_VERSION` and `PRE
   top edge, and Media reads embedded MP3 artwork directly with FFmpeg
 - [x] 0.5.4: touchscreens (tap, drag, flick, hold, pinch) and pens with pressure;
   windows fit again when a screen is turned
-- [ ] GRUB theme
+- [x] 0.6.0: on-screen keyboard; movement everywhere; installer with Wi-Fi, newest
+  version, alongside other systems and encryption by default; legacy BIOS; GRUB theme;
+  Flathub apps without questions
 
 ## Repositories
 

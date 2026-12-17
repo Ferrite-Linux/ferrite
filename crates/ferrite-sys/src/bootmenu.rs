@@ -28,23 +28,33 @@ pub struct Other {
 
 const MARK: &str = "# Made by Ferrite, and made again when Ferrite updates.";
 
-/// Only looks: a computer without graphics at this point shows text.
+/// With Secure Boot GRUB only takes the font it has built in. Without any
+/// font there would be nothing to read: then it stays with plain text.
 const CUSTOM: &str = r#"
 # Your own entries can go into user-menu.cfg beside this file.
-set timeout=3
-if [ -f $prefix/themes/ferrite/theme.txt ]; then
+if [ "$timeout" = 1 ]; then
+  set timeout=3
+fi
+set ferrite_font=
+if loadfont $prefix/themes/ferrite/inter-18.pf2; then
+  loadfont $prefix/themes/ferrite/inter-14.pf2
+  set ferrite_font=1
+elif loadfont (memdisk)/fonts/unicode.pf2; then
+  set ferrite_font=1
+elif loadfont unicode; then
+  set ferrite_font=1
+fi
+if [ "$ferrite_font" = 1 -a -f $prefix/themes/ferrite/theme.txt ]; then
   load_video
   insmod gfxterm
   insmod gfxmenu
   insmod png
-  # With Secure Boot GRUB only takes the font it has built in.
-  loadfont unicode
-  loadfont $prefix/themes/ferrite/inter-18.pf2
-  loadfont $prefix/themes/ferrite/inter-14.pf2
   set gfxmode=auto
   set gfxpayload=keep
-  terminal_output gfxterm
-  set theme=$prefix/themes/ferrite/theme.txt
+  if terminal_output gfxterm; then
+    set theme=$prefix/themes/ferrite/theme.txt
+    export theme
+  fi
 fi
 if [ -f $prefix/ferrite-others.cfg ]; then
   source $prefix/ferrite-others.cfg
@@ -55,7 +65,9 @@ fi
 "#;
 
 fn others_cfg(others: &[Other]) -> String {
-    let mut s = String::from("# The other systems the installer found.\nset timeout=8\n");
+    let mut s = String::from(
+        "# The other systems the installer found.\nif [ \"$timeout\" = 3 ]; then\n  set timeout=8\nfi\n",
+    );
     for o in others {
         // Nothing in a name can end the quotes it's in.
         let name: String = o

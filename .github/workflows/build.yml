@@ -171,9 +171,35 @@ jobs:
           path: ferrite-${{ matrix.bib_arch }}.iso
           compression-level: 0
 
+  test-install:
+    # Every way an x86 computer starts: install from the ISO, then start that.
+    needs: installer
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [bios, bios-beside, uefi, secureboot]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: ferrite-x86_64-iso }
+      - name: Install and start
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf socat
+          sudo iso/test-install.sh ferrite-x86_64.iso ${{ matrix.mode }} "$PWD/out"
+      - if: always()
+        run: sudo rm -f out/vars.fd out/mon out/smbios-* && sudo chmod -R a+rX out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-${{ matrix.mode }}
+          path: out
+          retention-days: 7
+
   release:
     # A version tag (v0.2.0) publishes a GitHub release with both ISOs.
-    needs: installer
+    needs: [installer, test-install]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     permissions: { contents: write }
@@ -208,7 +234,7 @@ jobs:
             exit 0
           fi
           cat > notes.md <<NOTES
-          Ferrite $TAG installer ISOs (UEFI) for x86_64 and aarch64.
+          Ferrite $TAG installer ISOs for x86_64 and aarch64.
 
           Large ISOs come in parts because of GitHub's 2 GiB file limit. Join them, then check:
 

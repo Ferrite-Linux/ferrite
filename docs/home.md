@@ -1,6 +1,6 @@
 # Ferrite 0.5 Home
 
-Update an existing stable installation in Osmium. No installer is needed. Use a disposable UEFI VM to try installer options before using real hardware.
+Update an existing stable installation in Osmium. No installer is needed. Try installer options in a virtual machine before using real hardware.
 
 ## Try it
 
@@ -30,8 +30,8 @@ Welcome copies ordinary files into a new numbered folder on an already mounted d
 - Export bookmarks as HTML in your old browser. Import the file in Welcome. The local collection opens in Firefox. Use its HTML import command to add the saved links to your profile. The collection keeps the first title for each HTTP or HTTPS address and flattens folders.
 - Files → Network discovers local SMB servers via DNS-SD. Select a share or enter its address. Guest access is required. Password-protected shares are not supported yet.
 - Settings → Sound enables notification chimes. Do Not Disturb silences them. Workspace changes animate incoming windows together unless reduced motion is enabled.
-- The UEFI installer has a revised boot menu. Protection defaults on and checks for existing partitions, filesystem signatures and mounts. Dual boot uses two drives with separate EFI partitions and the firmware boot picker. There is no partition resizing or shared EFI setup.
-- The LUKS2 experiment requires a disposable blank disk and the boot argument `ferrite.test_luks=1`. The initial password unlocks root. Changing your login password leaves the original disk passphrase unchanged. Boot and EFI remain unencrypted. No separate recovery key is generated. Do not use for real data.
+- The installer connects to Wi-Fi or Ethernet for the newest version, installs beside another system or on the whole disk, and starts with UEFI (with or without Secure Boot) or a legacy BIOS.
+- The disk is encrypted unless you turn that off. Your first password unlocks it, and the recovery key shown at the end does too. Changing your login password leaves the disk's password as it was. `/boot` and the EFI partition aren't encrypted.
 
 ## Further validation
 
@@ -39,4 +39,4 @@ Welcome copies ordinary files into a new numbered folder on an already mounted d
 - Test on hardware with and without power profiles, small displays and different scale factors. Check media control handoff with multiple players.
 - Try a disconnected backup drive, a full destination and a large file tree. Test restoring independently before relying on backups.
 - Verify guest networking, import into a real browser profile, multi-day backup scheduling and low-space behavior.
-- Validate disk preservation and encrypted boot in disposable machines. Keep same-disk dual boot and encryption recovery work separate until tested.
+- Try same-disk dual boot with a real Windows and the recovery key on real hardware.

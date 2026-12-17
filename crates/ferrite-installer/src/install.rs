@@ -95,7 +95,14 @@ fn dry_run(plan: &Plan, tx: &Sender<Progress>) -> Result<Option<String>, String>
 
 /// How `bootc` names `image`.
 fn imgref(image: &str) -> String {
-    if image.contains(':') && !image.starts_with("localhost/") && !image.contains("/ferrite:") {
+    const TRANSPORTS: [&str; 5] = [
+        "oci:",
+        "oci-archive:",
+        "dir:",
+        "docker://",
+        "containers-storage:",
+    ];
+    if TRANSPORTS.iter().any(|t| image.starts_with(t)) {
         image.into()
     } else {
         format!("containers-storage:{image}")
@@ -169,6 +176,9 @@ fn install(plan: &Plan, tx: &Sender<Progress>) -> Result<Option<String>, String>
 
     tx.send(Progress::Step(2)).ok();
     write_config(plan, root)?;
+    if let Some(esp) = &target.esp {
+        mount_esp(root, esp)?;
+    }
     keep_network(root, &log);
 
     tx.send(Progress::Step(3)).ok();
@@ -251,6 +261,21 @@ fn stale_entries(list: &str) -> Vec<String> {
             (!Path::new("/dev/disk/by-partuuid").join(uuid).exists()).then(|| id.to_string())
         })
         .collect()
+}
+
+/// Boot loader updates go to the EFI partition at /boot/efi. Without one,
+/// bootupd takes the first on the disk, and that may be another system's.
+fn mount_esp(root: &Path, esp: &str) -> Result<(), String> {
+    let id = others::uuid(esp).ok_or("The EFI partition has no id.")?;
+    let fstab = deployment_etc(root)?.join("fstab");
+    let mut text = fs::read_to_string(&fstab).unwrap_or_default();
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text += &format!(
+        "UUID={id} /boot/efi vfat umask=0077,shortname=winnt,nofail,x-systemd.device-timeout=10 0 2\n"
+    );
+    fs::write(&fstab, text).map_err(|e| format!("{}: {e}", fstab.display()))
 }
 
 /// The new system knows the Wi-Fi network the installer was connected to.

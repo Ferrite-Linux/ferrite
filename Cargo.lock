@@ -883,7 +883,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-archives"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "ferrite-desktop",
@@ -898,14 +898,14 @@ dependencies = [
 
 [[package]]
 name = "ferrite-calc"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "ferrite-ui",
 ]
 
 [[package]]
 name = "ferrite-cli"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "clap",
  "ferrite-sys",
@@ -915,7 +915,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-comp"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "ferrite-config",
@@ -931,7 +931,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-config"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "serde",
  "toml",
@@ -939,7 +939,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-desktop"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "mime_guess",
@@ -947,7 +947,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-disks"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "ferrite-ui",
  "serde",
@@ -956,7 +956,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-docs"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "ferrite-desktop",
  "ferrite-ui",
@@ -965,7 +965,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-files"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "ferrite-desktop",
@@ -977,7 +977,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-greeter"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "ferrite-config",
@@ -988,7 +988,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-images"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "ferrite-desktop",
@@ -998,7 +998,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-installer"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "ferrite-sys",
  "ferrite-ui",
@@ -1009,7 +1009,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-media"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "ferrite-desktop",
  "ferrite-ui",
@@ -1019,7 +1019,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-polkit"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "async-channel",
  "ferrite-ui",
@@ -1028,7 +1028,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-portal"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "ferrite-config",
  "zbus",
@@ -1036,7 +1036,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-scan"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "ferrite-desktop",
@@ -1046,7 +1046,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-settings"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "ferrite-config",
  "ferrite-desktop",
@@ -1057,7 +1057,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-sys"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "libloading",
  "serde",
@@ -1067,7 +1067,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-tasks"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "ferrite-ui",
  "sysinfo",
@@ -1075,7 +1075,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-text"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "ferrite-desktop",
  "ferrite-ui",
@@ -1083,7 +1083,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-ui"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "cosmic-text",
  "cursor-icon",
@@ -2001,7 +2001,7 @@ dependencies = [
 
 [[package]]
 name = "osmium"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "ferrite-desktop",
  "ferrite-ui",
