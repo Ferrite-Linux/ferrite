@@ -10,9 +10,11 @@
 mod greetd;
 
 use std::sync::mpsc::{Receiver, channel};
+use std::time::SystemTime;
 
+use ferrite_config::{Config, LoginLook, WALLPAPERS, Wallpaper};
 use ferrite_ui::theme::text;
-use ferrite_ui::{App, FontWeight, Glyph, Image, Rect, Ui, WindowOptions, radius, space};
+use ferrite_ui::{App, FontWeight, Glyph, Image, Rect, Theme, Ui, WindowOptions, radius, space};
 
 /// The desktop session; its log goes to the journal (`journalctl -t ferrite-desktop`).
 const SESSION: &[&str] = &[
@@ -26,6 +28,10 @@ const SESSION: &[&str] = &[
 struct User {
     name: String,
     full_name: String,
+    /// How this account's desktop looks.
+    look: Config,
+    /// When that desktop last started.
+    seen: Option<SystemTime>,
 }
 
 /// Accounts people log in to: uid 1000-59999 with a real shell.
@@ -43,7 +49,12 @@ fn users() -> Vec<User> {
                 return None;
             }
             let gecos = f.get(4).and_then(|g| g.split(',').next()).unwrap_or("");
+            let (look, seen) = LoginLook::published(uid)
+                .map(|(l, t)| (l.config(), Some(t)))
+                .unwrap_or_default();
             Some(User {
+                look,
+                seen,
                 name: f[0].to_string(),
                 full_name: if gecos.is_empty() {
                     f[0].to_string()
@@ -66,15 +77,21 @@ struct Greeter {
     hostname: String,
     first_frame: bool,
     /// The blurred wallpaper behind everything, for the window's size.
-    backdrop: Option<Image>,
+    backdrop: Option<(&'static str, Image)>,
     clock: String,
 }
 
 impl Greeter {
     fn new() -> Self {
+        let users = users();
+        // Whoever was here last.
+        let selected = (0..users.len())
+            .rev()
+            .max_by_key(|&i| users[i].seen)
+            .unwrap_or(0);
         Self {
-            users: users(),
-            selected: 0,
+            users,
+            selected,
             username: String::new(),
             password: String::new(),
             error: None,
@@ -118,24 +135,54 @@ impl Greeter {
     }
 }
 
+impl Greeter {
+    fn look(&self) -> Option<&Config> {
+        self.users.get(self.selected).map(|u| &u.look)
+    }
+
+    fn wallpaper(&self) -> &'static Wallpaper {
+        let mut look = self.look().cloned().unwrap_or_default();
+        if look.appearance.dynamic_wallpaper {
+            let hour = chrono::Timelike::hour(&chrono::Local::now());
+            look.appearance.wallpaper = ferrite_config::daylight_wallpaper(hour).into();
+        }
+        look.wallpaper().unwrap_or(&WALLPAPERS[0])
+    }
+}
+
 impl App for Greeter {
+    /// The colours of the selected account. The backdrop is always dark, so
+    /// the rest is too.
+    fn theme(&self) -> Option<Theme> {
+        let cfg = self.look()?;
+        let a = &cfg.accessibility;
+        Some(Theme::for_settings(
+            cfg.accent(),
+            false,
+            a.high_contrast,
+            a.large_text,
+        ))
+    }
+
     fn frame(&mut self, ui: &mut Ui) {
         let t = ui.theme.clone();
         let (w, h) = (ui.width(), ui.area.h);
         // The same backdrop and clock as the lock screen.
-        if self
-            .backdrop
-            .as_ref()
-            .is_none_or(|b| b.width != w as u32 || b.height != h as u32)
-        {
+        let wallpaper = self.wallpaper();
+        if self.backdrop.as_ref().is_none_or(|(n, b)| {
+            *n != wallpaper.name || b.width != w as u32 || b.height != h as u32
+        }) {
             let small = ferrite_ui::wallpaper::render_preset(
                 (w as u32 / 24).max(4),
                 (h as u32 / 24).max(4),
-                &ferrite_config::WALLPAPERS[0],
+                wallpaper,
             );
-            self.backdrop = Some(ferrite_ui::wallpaper::backdrop(&small, w as u32, h as u32));
+            self.backdrop = Some((
+                wallpaper.name,
+                ferrite_ui::wallpaper::backdrop(&small, w as u32, h as u32),
+            ));
         }
-        if let Some(b) = &self.backdrop {
+        if let Some((_, b)) = &self.backdrop {
             ui.image(b, Rect::new(0.0, 0.0, w, h));
         }
         let (cw, ch) = ui.measure(&self.clock, text::DISPLAY, FontWeight::Light);

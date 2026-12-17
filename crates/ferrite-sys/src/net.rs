@@ -304,3 +304,95 @@ pub fn set_proxy(p: &Proxy) -> Result<(), String> {
     }
     std::fs::write(&path, text).map_err(|e| e.to_string())
 }
+
+// ---------- devices and Wi-Fi networks ----------
+
+#[derive(Clone, Debug)]
+pub struct NetDevice {
+    pub device: String,
+    pub kind: String,
+    pub state: String,
+    pub connection: String,
+}
+
+impl NetDevice {
+    pub fn kind_label(&self) -> &str {
+        match self.kind.as_str() {
+            "ethernet" => "Wired",
+            "wifi" => "Wi-Fi",
+            other => other,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Wifi {
+    pub ssid: String,
+    pub signal: u32,
+    pub secure: bool,
+    pub in_use: bool,
+}
+
+pub fn network_scan() -> Result<String, String> {
+    let devices = run(&[
+        "nmcli",
+        "-t",
+        "-f",
+        "DEVICE,TYPE,STATE,CONNECTION",
+        "device",
+    ])
+    .map_err(|_| "NetworkManager isn't available.".to_string())?;
+    let wifi = run(&[
+        "nmcli",
+        "-t",
+        "-f",
+        "IN-USE,SSID,SIGNAL,SECURITY",
+        "device",
+        "wifi",
+        "list",
+    ])
+    .unwrap_or_default();
+    Ok(format!("{devices}\n--\n{wifi}"))
+}
+
+pub fn parse_network(text: &str) -> (Vec<NetDevice>, Vec<Wifi>) {
+    let (dev, wifi) = text.split_once("\n--\n").unwrap_or((text, ""));
+    let devices = dev
+        .lines()
+        .map(split_terse)
+        .filter(|f| f.len() >= 4 && f[1] != "loopback" && !f[1].is_empty())
+        .map(|f| NetDevice {
+            device: f[0].clone(),
+            kind: f[1].clone(),
+            state: f[2].clone(),
+            connection: f[3].clone(),
+        })
+        .collect();
+    let mut nets: Vec<Wifi> = Vec::new();
+    for f in wifi.lines().map(split_terse).filter(|f| f.len() >= 4) {
+        if f[1].is_empty() {
+            continue;
+        }
+        let w = Wifi {
+            ssid: f[1].clone(),
+            signal: f[2].parse().unwrap_or(0),
+            secure: !f[3].is_empty() && f[3] != "--",
+            in_use: f[0] == "*",
+        };
+        match nets.iter_mut().find(|n| n.ssid == w.ssid) {
+            Some(n) if n.signal < w.signal => *n = w,
+            Some(_) => {}
+            None => nets.push(w),
+        }
+    }
+    nets.sort_by(|a, b| b.in_use.cmp(&a.in_use).then(b.signal.cmp(&a.signal)));
+    (devices, nets)
+}
+
+pub fn wifi_connect(ssid: &str, password: &str) -> Result<String, String> {
+    let mut cmd = vec!["nmcli", "device", "wifi", "connect", ssid];
+    if !password.is_empty() {
+        cmd.extend(["password", password]);
+    }
+    run(&cmd).map(|_| format!("Connected to {ssid}."))
+}

@@ -12,6 +12,7 @@
 pub mod accounts;
 pub mod audio;
 pub mod bluetooth;
+pub mod bootmenu;
 pub mod drives;
 pub mod net;
 pub mod power;

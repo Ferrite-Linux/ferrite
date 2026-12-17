@@ -57,6 +57,9 @@ enum Cmd {
     /// Create the account the installer staged (run once by ferrite-firstboot.service)
     #[command(hide = true)]
     Firstboot,
+    /// Bring the theme of GRUB's menu up to date (run by ferrite-boot-menu.service)
+    #[command(hide = true)]
+    BootMenu,
     /// Download an update without installing it, and tell the desktop
     /// (run by ferrite-update.timer)
     #[command(hide = true)]
@@ -94,6 +97,17 @@ fn main() -> ExitCode {
         Cmd::Packages { previous: false } => pkg::list(),
         Cmd::Reset => pkg::reset(),
         Cmd::Rollback => bootc(&["rollback"]),
+        Cmd::BootMenu => match ferrite_sys::bootmenu::install(
+            std::path::Path::new("/boot"),
+            std::path::Path::new("/usr/share/ferrite/grub"),
+            None,
+        ) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("ferrite boot-menu: {e}");
+                ExitCode::FAILURE
+            }
+        },
         Cmd::Firstboot => match firstboot::run() {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {

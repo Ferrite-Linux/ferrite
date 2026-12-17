@@ -146,7 +146,7 @@ RUN if [ "$SIGNED" = 1 ]; then \
 RUN sed -i "s/@FEDORA_VERSION@/${FEDORA_VERSION}/g" /usr/lib/os-release \
  && echo "ferrite" > /etc/hostname \
  && chmod 0644 /etc/profile.d/ferrite-greeting.sh \
- && systemctl enable ferrite-firstboot.service greetd.service ferrite-usage.timer ferrite-update.timer \
+ && systemctl enable ferrite-firstboot.service ferrite-boot-menu.service greetd.service ferrite-usage.timer ferrite-update.timer \
         fwupd-refresh.timer ferrite-package-cache.timer \
        bluetooth.service cups.socket avahi-daemon.service \
  && systemctl mask bootc-fetch-apply-updates.timer \

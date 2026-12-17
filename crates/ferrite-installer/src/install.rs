@@ -1,9 +1,13 @@
 //! The install itself, run on a background thread.
 //!
-//! 1. `bootc install to-disk` writes the Ferrite image to the disk (run from
-//!    the Ferrite image with podman, as bootc expects).
-//! 2. We mount the new root and leave `/etc/ferrite/firstboot.json` and
-//!    `/etc/hostname` in the new system's /etc. On first boot,
+//! 1. [`Target::prepare`] makes partitions: on the whole disk, or beside
+//!    another system; encrypted unless that was turned off.
+//! 2. `bootc install to-filesystem` writes the Ferrite image: the newest one
+//!    from the internet if there's a connection, or the one on the disc.
+//! 3. The boot loader (GRUB, through bootupd), with Ferrite's theme and the
+//!    other systems in its menu.
+//! 4. We leave `/etc/ferrite/firstboot.json`, `/etc/hostname` and the Wi-Fi
+//!    connection in the new system's /etc. On first boot,
 //!    `ferrite firstboot` creates the user from it, so files get the right
 //!    SELinux labels and the password never touches disk unhashed.
 
@@ -17,9 +21,13 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+use crate::layout::Place;
+use crate::others;
+use crate::target::{self, Target};
+
 pub const STEPS: [&str; 4] = [
-    "Checking the installer",
-    "Writing Ferrite to the disk",
+    "Preparing the disk",
+    "Writing Ferrite",
     "Setting up your account",
     "Finishing up",
 ];
@@ -27,13 +35,14 @@ pub const STEPS: [&str; 4] = [
 #[derive(Clone, Debug)]
 pub struct Plan {
     pub disk: String,
-    pub blank: bool,
-    pub encrypted: bool,
+    pub place: Place,
     pub sequence: Option<u64>,
-    /// An earlier attempt found this disk blank and wrote to it.
-    pub retry: bool,
-    /// Image to install, in this system's container storage.
+    /// Encrypt the system; this unlocks it.
+    pub passphrase: Option<String>,
+    /// The image on this installer: `oci:DIR` or another transport.
     pub source_image: String,
+    /// The newest image is there to download.
+    pub online: bool,
     /// Image the installed system will update from.
     pub target_image: String,
     pub username: String,
@@ -47,7 +56,8 @@ pub struct Plan {
 pub enum Progress {
     Step(usize),
     Log(String),
-    Done,
+    /// Done, with the recovery key of an encrypted system.
+    Done(Option<String>),
     Failed(String),
 }
 
@@ -61,116 +71,207 @@ struct FirstBoot<'a> {
 
 pub fn run(plan: Plan, tx: Sender<Progress>) {
     let result = if plan.dry_run {
-        dry_run(&tx)
+        dry_run(&plan, &tx)
     } else {
         install(&plan, &tx)
     };
     let _ = tx.send(match result {
-        Ok(()) => Progress::Done,
+        Ok(key) => Progress::Done(key),
         Err(e) => Progress::Failed(e),
     });
 }
 
-fn dry_run(tx: &Sender<Progress>) -> Result<(), String> {
+fn dry_run(plan: &Plan, tx: &Sender<Progress>) -> Result<Option<String>, String> {
     for (i, step) in STEPS.iter().enumerate() {
         let _ = tx.send(Progress::Step(i));
         let _ = tx.send(Progress::Log(format!("(dry run) {step}")));
         std::thread::sleep(Duration::from_secs(2));
     }
-    Ok(())
+    Ok(plan
+        .passphrase
+        .as_ref()
+        .map(|_| "dry-run-no-key-was-made".into()))
 }
 
-fn install(plan: &Plan, tx: &Sender<Progress>) -> Result<(), String> {
+/// How `bootc` names `image`.
+fn imgref(image: &str) -> String {
+    if image.contains(':') && !image.starts_with("localhost/") && !image.contains("/ferrite:") {
+        image.into()
+    } else {
+        format!("containers-storage:{image}")
+    }
+}
+
+fn install(plan: &Plan, tx: &Sender<Progress>) -> Result<Option<String>, String> {
     let log = |s: String| {
         let _ = tx.send(Progress::Log(s));
     };
 
     tx.send(Progress::Step(0)).ok();
-    if plan.sequence.is_none()
-        || super::disks::sequence(&plan.disk) != plan.sequence
-        || !super::disks::list()?.iter().any(|d| d.path == plan.disk)
+    if let Some(dir) = plan.source_image.strip_prefix("oci:")
+        && !plan.online
+        && !Path::new(dir).join("index.json").exists()
     {
-        return Err("The disk changed or is no longer available. Start again.".into());
+        return Err(format!(
+            "The Ferrite image is missing from the install media ({dir})."
+        ));
     }
-    if plan.blank && !plan.retry {
-        super::disks::check_blank(&plan.disk, plan.sequence)?;
-    }
-    if (plan.blank || plan.encrypted) && !plan.source_image.starts_with("oci:") {
-        return Err("This option requires the live installer.".into());
-    }
-    let write_cmd = if let Some(dir) = plan.source_image.strip_prefix("oci:") {
-        // Live ISO: the payload is an OCI layout on the install media. Run the
-        // live system's own bootc on it directly; nothing is copied to RAM.
-        if !Path::new(dir).join("index.json").exists() {
-            return Err(format!(
-                "The Ferrite image is missing from the install media ({dir})."
-            ));
-        }
-        if plan.encrypted {
-            return super::encrypted::install(plan, tx);
-        }
-        let mut c = Command::new("bootc");
-        c.args(["install", "to-disk"]);
-        if !plan.blank || plan.retry {
-            c.arg("--wipe");
-        }
-        c.arg("--skip-fetch-check")
-            .args(["--source-imgref", &plan.source_image])
-            .args(["--target-imgref", &plan.target_image])
-            .arg(&plan.disk);
-        c
-    } else {
-        // Image in local container storage: bootc runs inside it, as documented.
-        let status = Command::new("podman")
-            .args(["image", "exists", &plan.source_image])
-            .status()
-            .map_err(|e| format!("podman: {e}"))?;
-        if !status.success() {
-            return Err(format!(
-                "The Ferrite image {} is not on this installer.",
-                plan.source_image
-            ));
-        }
-        let mut c = Command::new("podman");
-        c.args([
-            "run",
-            "--rm",
-            "--privileged",
-            "--pid=host",
-            "--security-opt",
-            "label=type:unconfined_t",
-            "-v",
-            "/dev:/dev",
-            "-v",
-            "/var/lib/containers:/var/lib/containers",
-            &plan.source_image,
-            "bootc",
-            "install",
-            "to-disk",
-            "--wipe",
-            "--skip-fetch-check",
-            "--target-imgref",
-            &plan.target_image,
-            &plan.disk,
-        ]);
-        c
+    // Before anything changes: afterwards our own files are there too.
+    let others = match plan.place {
+        Place::Erase => Vec::new(),
+        _ => others::find(&plan.disk),
     };
+    let mut target = Target::prepare(plan, &log)?;
 
     tx.send(Progress::Step(1)).ok();
-    run_logged(write_cmd, &log)?;
+    let mut sources = vec![imgref(&plan.source_image)];
+    if plan.online {
+        sources.insert(0, format!("docker://{}", plan.target_image));
+    }
+    let mut result = Err("There's no image to install.".to_string());
+    for (i, source) in sources.iter().enumerate() {
+        if i > 0 {
+            log("That didn't work. Using the version on this installer.".into());
+        }
+        target.mount(&log)?;
+        let mut c = cmd_of(
+            "bootc",
+            &[
+                "install",
+                "to-filesystem",
+                "--skip-finalize",
+                "--skip-fetch-check",
+                "--bootloader",
+                "none",
+                "--source-imgref",
+                source,
+                "--target-imgref",
+                &plan.target_image,
+            ],
+        );
+        for k in &target.kargs {
+            c.args(["--karg", k]);
+        }
+        c.arg(target::ROOT);
+        result = run_logged(c, &log);
+        if result.is_ok() {
+            break;
+        }
+    }
+    result?;
+    let root = Path::new(target::ROOT);
+    boot_loader(&target, &log)?;
+    ferrite_sys::bootmenu::install(
+        &root.join("boot"),
+        Path::new("/usr/share/ferrite/grub"),
+        Some(&others),
+    )?;
 
     tx.send(Progress::Step(2)).ok();
-    let mnt = PathBuf::from("/run/ferrite-installer/target");
-    fs::create_dir_all(&mnt).map_err(|e| e.to_string())?;
-    let root_part = find_partition(&plan.disk, "root")?;
-    run_logged(cmd_of("mount", &[&root_part, mnt.to_str().unwrap()]), &log)?;
-    let result = write_config(plan, &mnt);
-    let _ = Command::new("umount").arg(&mnt).status();
-    result?;
+    write_config(plan, root)?;
+    keep_network(root, &log);
 
     tx.send(Progress::Step(3)).ok();
-    let _ = Command::new("sync").status();
+    target.finish(&log)
+}
+
+/// GRUB on the new system's disk, and its entry in the computer's boot menu.
+fn boot_loader(t: &Target, log: &impl Fn(String)) -> Result<(), String> {
+    let uefi = crate::layout::uefi();
+    let mut components = Vec::new();
+    if cfg!(target_arch = "x86_64") && (!uefi || !t.alongside) {
+        components.push("BIOS");
+    }
+    if t.esp.is_some() {
+        components.push("EFI");
+    }
+    let mut args = vec!["backend", "install", "--write-uuid", "--device", &t.disk];
+    for c in &components {
+        args.extend(["--component", c]);
+    }
+    args.push(target::ROOT);
+    run_logged(cmd_of("bootupctl", &args), log)?;
+    if uefi && let Some(esp) = &t.esp {
+        // Not fatal: most computers also find it without an entry.
+        if let Err(e) = firmware_entry(&t.disk, esp, log) {
+            log(e);
+        }
+    }
     Ok(())
+}
+
+/// "Ferrite" in the firmware's boot menu, first in line. bootupd would call
+/// it "Fedora" and remove another system's entry of that name.
+fn firmware_entry(disk: &str, esp: &str, log: &impl Fn(String)) -> Result<(), String> {
+    let name = |dev: &str| dev.rsplit('/').next().unwrap_or("").to_string();
+    let number = fs::read_to_string(format!("/sys/class/block/{}/partition", name(esp)))
+        .map_err(|e| format!("{esp}: {e}"))?;
+    let list = Command::new("efibootmgr")
+        .output()
+        .map_err(|e| format!("efibootmgr: {e}"))?;
+    for old in stale_entries(&String::from_utf8_lossy(&list.stdout)) {
+        run_logged(cmd_of("efibootmgr", &["-q", "-b", &old, "-B"]), log)?;
+    }
+    let shim = if cfg!(target_arch = "aarch64") {
+        "\\EFI\\fedora\\shimaa64.efi"
+    } else {
+        "\\EFI\\fedora\\shimx64.efi"
+    };
+    run_logged(
+        cmd_of(
+            "efibootmgr",
+            &[
+                "-q",
+                "--create",
+                "--disk",
+                disk,
+                "--part",
+                number.trim(),
+                "--loader",
+                shim,
+                "--label",
+                "Ferrite",
+            ],
+        ),
+        log,
+    )
+}
+
+/// Entries of an earlier Ferrite on a partition that's gone.
+fn stale_entries(list: &str) -> Vec<String> {
+    list.lines()
+        .filter_map(|l| {
+            let (id, rest) = l.strip_prefix("Boot")?.split_at_checked(4)?;
+            let rest = rest.trim_start_matches('*').trim_start();
+            let (label, path) = rest.split_once('\t')?;
+            if label != "Ferrite" {
+                return None;
+            }
+            let uuid = path.split(',').nth(2)?;
+            (!Path::new("/dev/disk/by-partuuid").join(uuid).exists()).then(|| id.to_string())
+        })
+        .collect()
+}
+
+/// The new system knows the Wi-Fi network the installer was connected to.
+fn keep_network(root: &Path, log: &impl Fn(String)) {
+    let Ok(etc) = deployment_etc(root) else {
+        return;
+    };
+    let dir = "NetworkManager/system-connections";
+    for e in fs::read_dir(Path::new("/etc").join(dir))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let to = etc.join(dir).join(e.file_name());
+        let kept = fs::create_dir_all(etc.join(dir))
+            .and_then(|()| fs::copy(e.path(), &to))
+            .and_then(|_| fs::set_permissions(&to, fs::Permissions::from_mode(0o600)));
+        if let Err(e) = kept {
+            log(format!("The network connection wasn't kept: {e}"));
+        }
+    }
 }
 
 pub(super) fn cmd_of(prog: &str, args: &[&str]) -> Command {
@@ -227,25 +328,6 @@ pub(super) fn run_logged(mut cmd: Command, log: &impl Fn(String)) -> Result<(), 
             last.join("\n")
         ))
     }
-}
-
-/// The partition on `disk` whose filesystem label is `label`.
-fn find_partition(disk: &str, label: &str) -> Result<String, String> {
-    let _ = Command::new("udevadm")
-        .args(["settle", "--timeout=10"])
-        .status();
-    let out = Command::new("lsblk")
-        .args(["-nrpo", "PATH,LABEL", disk])
-        .output()
-        .map_err(|e| e.to_string())?;
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .find_map(|l| {
-            let mut it = l.split_whitespace();
-            let (p, lab) = (it.next()?, it.next()?);
-            (lab == label).then(|| p.to_string())
-        })
-        .ok_or_else(|| format!("No partition labelled '{label}' on {disk}"))
 }
 
 /// /etc of the new deployment: <root>/ostree/deploy/<os>/deploy/<hash>.0/etc
@@ -325,6 +407,21 @@ mod tests {
         assert_eq!(
             canonical_crypt("$6$shortsalt$digest"),
             "$6$shortsalt$digest"
+        );
+    }
+
+    #[test]
+    fn only_entries_of_gone_partitions_are_stale() {
+        let list = "BootOrder: 0003,0001\nBoot0001* Windows Boot Manager\tHD(1,GPT,11111111-1111-1111-1111-111111111111,0x800,0x32000)/\\EFI\nBoot0003* Ferrite\tHD(1,GPT,22222222-2222-2222-2222-222222222222,0x800,0x32000)/\\EFI\nBoot0004* Fedora\tHD(1,GPT,33333333-3333-3333-3333-333333333333,0x800,0x32000)/\\EFI\n";
+        assert_eq!(stale_entries(list), ["0003"]);
+    }
+
+    #[test]
+    fn images_have_a_transport() {
+        assert_eq!(imgref("oci:/run/payload"), "oci:/run/payload");
+        assert_eq!(
+            imgref("localhost/ferrite:latest"),
+            "containers-storage:localhost/ferrite:latest"
         );
     }
 

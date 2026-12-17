@@ -1,0 +1,14 @@
+[Unit]
+Description=Ferrite's theme for the boot menu
+ConditionPathIsDirectory=/boot/grub2
+RequiresMountsFor=/boot
+After=local-fs.target boot-complete.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/ferrite boot-menu
+# /boot is read-only for services by default on some setups
+ReadWritePaths=-/boot
+
+[Install]
+WantedBy=multi-user.target

@@ -908,6 +908,7 @@ name = "ferrite-cli"
 version = "0.5.4"
 dependencies = [
  "clap",
+ "ferrite-sys",
  "serde",
  "serde_json",
 ]
@@ -999,6 +1000,7 @@ dependencies = [
 name = "ferrite-installer"
 version = "0.5.4"
 dependencies = [
+ "ferrite-sys",
  "ferrite-ui",
  "serde",
  "serde_json",
